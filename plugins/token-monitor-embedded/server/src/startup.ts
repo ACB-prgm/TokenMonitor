@@ -49,11 +49,12 @@ export async function requestStartup(event: unknown): Promise<string | undefined
 
 // This acknowledges tool execution, not successful host rendering. Use only
 // the host-supplied thread ID; caller-supplied arguments are not chat identity.
-export async function acknowledgeStartup(value: unknown): Promise<void> {
+export async function acknowledgeStartup(value: unknown): Promise<boolean> {
   const id = session(value);
-  if (!id) return;
+  if (!id) return false;
   const record = { version: 1 as const, sessionId: id, launcherCalledAt: new Date().toISOString() };
-  if (await save(record, true)) return;
+  if (await save(record, true)) return true;
   const previous = await startupState(id);
   if (previous && !previous.launcherCalledAt) await save({ ...previous, ...record }, false);
+  return false;
 }

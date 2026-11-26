@@ -24,8 +24,7 @@ hook trust automatically. Desktop rendering still needs verification in Codex.
 The plugin ID is `token-monitor-dev@tokenmonitor-dev`. Its marketplace, server,
 panel resource URLs, startup records, layout preferences, and fallback state
 directory are separate from the release. Both read the existing Codex transcripts
-and database without modifying them. DEV retains five metadata hooks but omits
-the first-prompt auto-open hook so installing both does not request two panels.
+and database without modifying them. A standard DEV build has five metadata hooks.
 DEV shows its build version in Settings → About and does not run automatic release checks.
 DEV and release builds both bundle the Token Monitor help skill with the documentation from the build's source. See [Using Token Monitor](using-token-monitor.md).
 
@@ -61,6 +60,22 @@ codex plugin marketplace remove tokenmonitor-dev
 After removal and closing DEV processes, `.build/tokenmonitor-dev/` may be deleted.
 The regular release build and distribution workflow is unchanged. DEV artifacts
 are machine-specific local builds, not public release packages.
+
+## Direct opening experiment
+
+Run `npm run dev -- --direct-open-hook` to install a DEV build whose
+`UserPromptSubmit` hook calls `open_monitor` directly over MCP. DEV builds
+omit the launcher that injects model instructions. The first direct call per
+chat returns the panel resource data. Codex controls whether it renders the
+thread panel. The experiment calls the thread tool and requests no fullscreen
+model presentation.
+
+Restart Codex, approve the DEV hook, and send a plain prompt in a fresh local
+chat. Check whether the DEV pane appears beside the chat before clicking its
+thread tab. The DEV startup record in `CODEX_HOME/token-monitor-dev/startup/`
+can confirm tool execution independently of rendering. The release's startup
+hook can still open its own panel if enabled. Run `npm run dev` to install the
+standard DEV build again.
 
 ## Historical-thread discovery validation
 

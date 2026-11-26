@@ -71,14 +71,17 @@ const hookInput = {
 };
 server.registerTool('open_monitor', {
   title: serverDisplayName,
-  description: 'Open the expanded local TokenMonitor panel when requested by the user or by the enabled first-prompt startup instruction. Call once per chat for automatic startup; do not reopen on subsequent turns unless the user requests it. Attaching or mentioning the plugin alone does not open it. After opening, the panel refreshes directly without further model calls.',
+  description: isDev
+    ? 'Open the local Token Monitor DEV panel when the user asks. The panel refreshes directly without further model calls.'
+    : 'Open the expanded local TokenMonitor panel when requested by the user or by the enabled first-prompt startup instruction. Call once per chat for automatic startup; do not reopen on subsequent turns unless the user requests it. Attaching or mentioning the plugin alone does not open it. After opening, the panel refreshes directly without further model calls.',
   inputSchema: hookInput, annotations: {...annotations,openWorldHint:true},
   _meta: { ui: { resourceUri, visibility: ['model', 'app'] },
-    'openai/ui': { entrypoints: [{ type: 'thread' }], preferredModelDisplayMode: 'fullscreen' } },
+    'openai/ui': { entrypoints: [{ type: 'thread' }], preferredModelDisplayMode: isDev ? 'inline' : 'fullscreen' } },
 }, async (args, extra) => {
-  collector.refreshPricing();
   await recordRouting('open_monitor', args, extra);
-  await acknowledgeStartup(extra._meta?.threadId).catch(() => {});
+  const firstOpen = await acknowledgeStartup(hostID(extra)).catch(() => false);
+  if (isDev && args.source === 'hook' && !firstOpen) return { content: [] };
+  collector.refreshPricing();
   const panelId = panels.create(hostID(extra));
   return { content: [], _meta: { monitor: { ...await panels.state(panelId), presentation: 'panel',
     startup: await startupState(hostID(extra)), metadataShape: metadataShape(extra._meta ?? {}) } } };

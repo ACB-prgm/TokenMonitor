@@ -21,7 +21,7 @@ test('DEV builds have isolated identity/state and serve the real panel over MCP'
   const original=await readFile(stableManifest,'utf8');
   let client;
   try {
-    const first=await buildDev({marketplaceRoot});
+    const first=await buildDev({marketplaceRoot,directOpenHook:true});
     const manifest=await json(path.join(first.pluginRoot,'.codex-plugin/plugin.json'));
     assert.equal(manifest.name,'token-monitor-dev');assert.equal(manifest.interface.displayName,'Token Monitor DEV');
     assert.match(manifest.version,/^\d+\.\d+\.\d+-dev\.\d+\.\d+$/);
@@ -35,14 +35,14 @@ test('DEV builds have isolated identity/state and serve the real panel over MCP'
     assert.deepEqual(config.mcpServers['token-monitor-dev'].env_vars,['CODEX_APP_TOOLS_PIPE_PATH','CODEX_APP_TOOLS_CALLER_HOST_ID']);
     assert.equal(config.mcpServers['token-monitor-dev'].env,undefined);
     const {hooks}=await json(path.join(first.pluginRoot,'hooks/hooks.json'));
-    assert.equal(hooks.UserPromptSubmit,undefined);assert.equal(Object.keys(hooks).length,5);
+    assert.equal(Object.keys(hooks).length,6);
+    assert.deepEqual(hooks.UserPromptSubmit,[{hooks:[{
+      type:'mcp_tool',server:'token-monitor-dev',tool:'open_monitor',input:{source:'hook'},
+      timeout:10,statusMessage:'Testing the Token Monitor DEV panel'
+    }]}]);
+    await assert.rejects(readFile(path.join(first.pluginRoot,'server/dist/startup-hook.mjs')),{code:'ENOENT'});
     const {stateRoot}=await import(pathToFileURL(path.join(first.pluginRoot,'server/dist/platform.mjs')));
     assert.equal(stateRoot(home),path.join(home,'token-monitor-dev'));
-    execFileSync(process.execPath,[path.join(first.pluginRoot,'server/dist/startup-hook.mjs')],{
-      env:{...process.env,CODEX_HOME:home},input:JSON.stringify({hook_event_name:'UserPromptSubmit',session_id:'test-session'})
-    });
-    await readFile(path.join(home,'token-monitor-dev/startup/test-session.json'));
-    await assert.rejects(readFile(path.join(home,'token-monitor-embedded/startup/test-session.json')));
     client=new Client({name:'dev-test',version:'1'});
     await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(first.pluginRoot,'server/dist/index.mjs')],cwd:first.pluginRoot,env:{...process.env,CODEX_HOME:home},stderr:'pipe'}));
     assert.equal(client.getServerVersion().name,'token-monitor-dev');
@@ -53,6 +53,14 @@ test('DEV builds have isolated identity/state and serve the real panel over MCP'
     assert.equal(resume.annotations.readOnlyHint,false);
     assert.equal(open.title,'Token Monitor DEV');
     assert.match(open._meta.ui.resourceUri,/^ui:\/\/token-monitor-dev\//);
+    assert.deepEqual(open._meta['openai/ui'],{entrypoints:[{type:'thread'}],preferredModelDisplayMode:'inline'});
+    assert.doesNotMatch(open.description,/startup/);
+    const hookCall={name:'open_monitor',arguments:{source:'hook'},_meta:{threadId:'test-session'}};
+    const hookResults=await Promise.all([client.callTool(hookCall),client.callTool(hookCall)]);
+    assert.equal(hookResults.filter(result=>result._meta?.monitor?.panelId).length,1);
+    assert.ok((await json(path.join(home,'token-monitor-dev/startup/test-session.json'))).launcherCalledAt);
+    await assert.rejects(readFile(path.join(home,'token-monitor-embedded/startup/test-session.json')),{code:'ENOENT'});
+    assert.ok((await client.callTool({...hookCall,arguments:{}}))._meta.monitor.panelId);
     const result=await client.callTool({name:'open_monitor',arguments:{}});
     assert.ok(result._meta.monitor.panelId);
     const unbound=await client.callTool({name:'manage_continuation',arguments:{panelId:result._meta.monitor.panelId,threadId:'fixture',action:'enable'}});
@@ -65,6 +73,8 @@ test('DEV builds have isolated identity/state and serve the real panel over MCP'
     assert.doesNotMatch(panel.contents[0].text,/process\.env\.TOKEN_MONITOR/);
     const second=await buildDev({marketplaceRoot});
     assert.notEqual(first.version,second.version);
+    const defaultHooks=(await json(path.join(second.pluginRoot,'hooks/hooks.json'))).hooks;
+    assert.equal(defaultHooks.UserPromptSubmit,undefined);assert.equal(Object.keys(defaultHooks).length,5);
     await readFile(path.join(first.pluginRoot,'ui/dist/panel.html'));
     const catalog=await json(path.join(marketplaceRoot,'.agents/plugins/marketplace.json'));
     assert.equal(catalog.name,'tokenmonitor-dev');

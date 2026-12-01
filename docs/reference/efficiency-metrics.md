@@ -40,7 +40,7 @@ The standalone [pricing.json](../../pricing.json) contains OpenAI's published fl
 
 Each model lists complete schedules in chronological order. For a rate change, append a schedule with the new effective date and retain earlier schedules. Use an ISO 8601 timestamp with an offset when the source specifies a time or time zone. Date-only values take effect at midnight UTC. `published-start` identifies a documented start and `verified-baseline` starts coverage on the verification date when the full schedule's historical start is unknown. Calls use the schedule in effect at their recorded time. Calls earlier than the first covered date keep their token counts, with costs unavailable. A cache write with no recorded duration uses the 30-minute rate. A missing required rate leaves the affected calculation unavailable.
 
-The GPT-6.2 Ultrafast rates switch at midnight Pacific time on March 1, 2027. GPT-5.6 Sol's published promotional window runs through November 30, 2026. A successor schedule is required to establish pricing from December 1 onward. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing) · [OpenAI API changelog](https://developers.openai.com/api/docs/changelog#november-2026)
+The GPT-6.2 Ultrafast rates switch at midnight Pacific time on March 1, 2027. The catalog retains GPT-5.6 Sol's promotional rates through November 30, 2026 and uses the regular rates from December 1 UTC as a verified baseline, not a provider-confirmed billing cutover. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing.md) · [OpenAI API changelog](https://developers.openai.com/api/docs/changelog#november-2026)
 
 ## Source and tests
 

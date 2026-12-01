@@ -34,8 +34,10 @@ In **Settings → Continue after reset**, choose **Off** (the default), **Curren
 
 With permission enabled, the worker checks for a latest failed turn with confirmed usage-limit evidence. It checks about every 15 seconds, waits until five seconds after any known blocking resets, and verifies fresh capacity and the unchanged idle thread before sending one continuation. A weekly or other metered limit can also block dispatch. Completed work, manually interrupted work, temporary rate limits and ambiguous failures do not qualify. A new turn or switching the setting off cancels a waiting attempt. The worker pauses for unavailable or archived chats, identity changes, or missing live evidence. It does not resend after uncertain delivery.
 
+If the desktop app omits the turn's error code, Token Monitor recognizes standard Codex usage-limit messages. Workspace spend caps and messages directing you to a workspace owner still require manual action.
+
 Keep Codex running and the computer awake. The worker can run with the panel hidden while the plugin process stays alive. Settings and attempt state are stored locally.
 
 ## Source and tests
 
-[Allowance selection](../../plugins/token-monitor-embedded/server/src/allowances.ts) · [Bridge](../../plugins/token-monitor-embedded/server/src/bridge-usage.ts) · [Continuation](../../plugins/token-monitor-embedded/server/src/continuation.ts) · [Regression tests](../../plugins/token-monitor-embedded/tests/allowances.test.mjs) · [Documentation index](../index.md)
+[Allowance selection](../../plugins/token-monitor-embedded/server/src/allowances.ts) · [Bridge](../../plugins/token-monitor-embedded/server/src/bridge-usage.ts) · [Continuation](../../plugins/token-monitor-embedded/server/src/continuation.ts) · [Allowance tests](../../plugins/token-monitor-embedded/tests/allowances.test.mjs) · [Continuation tests](../../plugins/token-monitor-embedded/tests/continuation.test.mjs) · [Documentation index](../index.md)

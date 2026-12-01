@@ -6,6 +6,17 @@ import {BridgeUsage} from './bridge-usage.js';
 import {capacity} from './resume.js';
 export type ContinuationMode='off'|'current'|'all';
 export type ContinuationView={available:boolean;threadId?:string;enabled:boolean;mode:ContinuationMode;offer:boolean;message:string};
+function usageInterrupted(turn:any){
+ if(turn?.status!=='failed'||typeof turn.id!=='string'||!turn.id)return false;
+ const {codexErrorInfo,message}=turn.error??{};
+ if(codexErrorInfo!=null)return codexErrorInfo==='usageLimitExceeded';
+ // Desktop read_thread can omit the code while retaining the Codex error message.
+ if(typeof message!=='string')return false;
+ const detail=/^(?:Error running remote compact task: )?You['’]ve hit your usage limit(.*)$/.exec(message.trim())?.[1];
+ if(detail==null)return false;
+ return detail==='.'||/^\. Try again (?:at .+|later)\.$/.test(detail)||
+  /^(?: for [\w.-]+\. Switch to another model now|\. (?:Upgrade to (?:Plus|Pro) .+|Visit https:\/\/chatgpt\.com\/settings\/usage to purchase more credits)), or try again (?:at .+|later)\.$/.test(detail);
+}
 /** Preferences are standing authorization; claims are one attempt per interrupted turn. */
 export class Continuation {
  private db:DatabaseSync;private timer:ReturnType<typeof setInterval>;private running=false;private stopped=false;
@@ -36,7 +47,7 @@ export class Continuation {
   this.usage.bind(source);
   let u:any,info:any;
   try{
-   u=await this.usage.read();info=await this.bridge.call('read_thread',{threadId,turnLimit:1,maxOutputCharsPerItem:1},source);
+   u=await this.usage.read();info=await this.bridge.call('read_thread',{threadId,includeTurns:false},source);
   }catch(error){
    const scope=this.db.prepare('SELECT account,host FROM contexts WHERE source=? AND thread=?').get(source,threadId) as {account:string;host:string}|undefined;
    if(action!=='status'){
@@ -84,12 +95,12 @@ export class Continuation {
     try{
      this.usage.bind(p.source);const u=await this.usage.read(!refreshed);refreshed=true;if(this.stopped)break;
      if(u.accountId!==p.account){this.message(p,'Paused: account changed.');continue;}
-     const read=()=>this.bridge.call('read_thread',{threadId:p.thread,hostId:p.host,turnLimit:1,maxOutputCharsPerItem:1},p.source);
+     const read=()=>this.bridge.call('read_thread',{threadId:p.thread,hostId:p.host,turnLimit:1,itemLimit:1,maxOutputCharsPerItem:1},p.source);
      const info=await read();if(this.stopped)break;
      const t=info?.thread,turn=info?.turns?.[0];
      if(t?.id!==p.thread||t.hostId!==p.host||t.kind!=='codex'||t.archived||this.archived(p.thread)) {this.message(p,'Paused: chat unavailable or archived.');continue;}
      this.db.prepare("UPDATE episodes SET phase='cancelled' WHERE account=? AND host=? AND thread=? AND turn<>? AND phase='waiting'").run(...this.key(p),turn?.id??'');
-     if(turn?.status!=='failed'||turn.error?.codexErrorInfo!=='usageLimitExceeded'){
+     if(!usageInterrupted(turn)){
       this.message(p,turn?.status==='failed'&&!turn.error?.codexErrorInfo?'Cannot confirm the failure reason; no continuation will be sent.':'On: waiting for a confirmed usage-limit interruption.');continue;
      }
      if(t.status?.activeFlags?.length)continue;
@@ -104,7 +115,7 @@ export class Continuation {
      const fresh=await this.usage.read(true);if(this.stopped)break;
      if(fresh.accountId!==p.account||!capacity(fresh).ready||this.usage.observedAt<episode.notBefore)continue;
      const latest=await read();if(this.stopped)break;
-     if(latest.thread?.id!==p.thread||latest.thread?.hostId!==p.host||latest.thread?.archived||this.archived(p.thread)||latest.turns?.[0]?.id!==turn.id||latest.turns[0].status!=='failed'||latest.turns[0].error?.codexErrorInfo!=='usageLimitExceeded'||latest.thread?.status?.activeFlags?.length)continue;
+     if(latest.thread?.id!==p.thread||latest.thread?.hostId!==p.host||latest.thread?.archived||this.archived(p.thread)||latest.turns?.[0]?.id!==turn.id||!usageInterrupted(latest.turns[0])||latest.thread?.status?.activeFlags?.length)continue;
      const claimed=this.db.prepare(`UPDATE episodes SET phase='uncertain' WHERE account=? AND host=? AND thread=? AND turn=? AND phase='waiting' AND EXISTS(SELECT 1 FROM preferences p WHERE p.account=episodes.account AND p.host=episodes.host AND (p.thread=episodes.thread OR p.thread='*') AND p.enabled=1)`).run(...keys);
      if(claimed.changes!==1)continue;
      try{await this.bridge.call('send_message_to_thread',{threadId:p.thread,hostId:p.host,prompt:'Continue the task interrupted by the usage limit. Automatic continuation is enabled for this chat in Token Monitor.'},p.source);

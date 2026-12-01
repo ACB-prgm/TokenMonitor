@@ -24,8 +24,33 @@ test('default off, per chat permission, prompt threshold and dismissal persist',
   await assert.rejects(f.view('enable','other'));await f.view('disable');assert.equal((await f.view()).enabled,false);
  }finally{f.close();}
 });
-test('completed, idle, manual interruption, generic failure and transient rate limit never send',async()=>{
- const f=fixture();try{await f.enable();for(const [status,error]of [['completed',null],['interrupted',null],['failed',null],['failed',{codexErrorInfo:'rateLimitExceeded'}],['failed',{codexErrorInfo:'other'}]]){Object.assign(f.thread.turns[0],{status,error});f.advance();await f.tick();}assert.equal(f.sends,0);}finally{f.close();}
+test('manual interruptions, spend caps, ambiguous failures and temporary rate limits never send',async()=>{
+ const f=fixture();try{await f.enable();for(const [status,error]of [
+  ['completed',null],['interrupted',{message:'You’ve hit your usage limit.'}],['failed',null],
+  ['failed',{codexErrorInfo:'rateLimitExceeded',message:'You’ve hit your usage limit.'}],
+  ['failed',{message:'Rate limit reached. Try again later.'}],
+  ['failed',{message:'Error running remote compact task: You hit your spend cap set in your workspace. Increase your spend cap to continue.'}],
+  ['failed',{message:'You’ve hit your usage limit. Contact your workspace owner for more access.'}],
+ ]){Object.assign(f.thread.turns[0],{status,error});f.advance();await f.tick();assert.equal(f.sends,0,error?.message);}}finally{f.close();}
+});
+test('desktop error summaries without a code can resume after a confirmed reset',async()=>{
+ for(const message of [
+  'You’ve hit your usage limit.',
+  "You've hit your usage limit. Try again at Dec 1, 3:30 PM.",
+  'You’ve hit your usage limit for gpt-5.6-sol. Switch to another model now, or try again at Dec 1, 3:30 PM.',
+  'Error running remote compact task: You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits, or try again at Dec 1, 3:30 PM.',
+ ]){
+  const f=fixture();try{
+   await f.enable();
+   f.thread.turns[0]={id:'turn',status:'failed',error:{message,additionalDetails:null}};
+   f.u.rateLimits.primary.usedPercent=100;f.u.ordinaryUsageAllowed=false;
+   await f.tick();assert.equal(f.sends,0);
+   f.u.rateLimits.primary.usedPercent=2;f.u.ordinaryUsageAllowed=true;
+   f.advance(14000);await f.tick();assert.equal(f.sends,0);
+   f.advance(1000);await f.tick();assert.equal(f.sends,1,message);
+   await f.tick();assert.equal(f.sends,1);
+  }finally{f.close();}
+ }
 });
 test('confirmed usage failure waits for deadline, fresh capacity and survives restart without duplicate sends',async()=>{
  const f=fixture();try{await f.enable();failed(f);f.u.rateLimits.primary.usedPercent=100;f.u.ordinaryUsageAllowed=false;await f.tick();assert.equal(f.sends,0);

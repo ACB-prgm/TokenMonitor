@@ -4,7 +4,7 @@
   "currency": "USD",
   "tokensPerUnit": 1000000,
   "source": "https://developers.openai.com/api/docs/pricing",
-  "verifiedAt": "2026-11-17",
+  "verifiedAt": "2026-12-01",
   "aliases": {
     "gpt-5.6": "gpt-5.6-sol"
   },
@@ -416,6 +416,42 @@
         },
         "regionalMultiplier": 1.1,
         "promotionThrough": "2026-11-30"
+      },
+      {
+        "effectiveFrom": "2026-12-01",
+        "dateBasis": "verified-baseline",
+        "dateSource": "https://developers.openai.com/api/docs/pricing.md",
+        "tiers": {
+          "standard": {
+            "base": { "input": 5, "output": 30, "cachedInput": 0.5, "cacheWrite30m": 6.25, "cacheWrite12h": 12.5 },
+            "longContext": {
+              "inputTokensAbove": 272000,
+              "rates": { "input": 10, "output": 45, "cachedInput": 1, "cacheWrite30m": 12.5, "cacheWrite12h": 25 }
+            }
+          },
+          "batch": {
+            "base": { "input": 2.5, "output": 15, "cachedInput": 0.25, "cacheWrite30m": 3.125, "cacheWrite12h": 6.25 },
+            "longContext": {
+              "inputTokensAbove": 272000,
+              "rates": { "input": 5, "output": 22.5, "cachedInput": 0.5, "cacheWrite30m": 6.25, "cacheWrite12h": 12.5 }
+            }
+          },
+          "flex": {
+            "base": { "input": 2.5, "output": 15, "cachedInput": 0.25, "cacheWrite30m": 3.125, "cacheWrite12h": 6.25 },
+            "longContext": {
+              "inputTokensAbove": 272000,
+              "rates": { "input": 5, "output": 22.5, "cachedInput": 0.5, "cacheWrite30m": 6.25, "cacheWrite12h": 12.5 }
+            }
+          },
+          "fast": {
+            "base": { "input": 10, "output": 60, "cachedInput": 1, "cacheWrite30m": 12.5, "cacheWrite12h": 25 },
+            "longContext": {
+              "inputTokensAbove": 272000,
+              "rates": { "input": 20, "output": 90, "cachedInput": 2, "cacheWrite30m": 25, "cacheWrite12h": 50 }
+            }
+          }
+        },
+        "regionalMultiplier": 1.1
       }
     ],
     "gpt-5.6-terra": [

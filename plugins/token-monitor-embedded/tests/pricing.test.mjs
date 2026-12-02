@@ -36,8 +36,13 @@ test('catalog resolves recorded date, aliases, tiers, context, region and promot
  assert.equal(rates('gpt-6.2-astra','priority',1,false,stamp).input,16);
  assert.equal(rates('gpt-5.5','fast',272001,false,stamp),undefined);
  assert.equal(rates('gpt-5.5','standard',272001,true,stamp).cached,1.1);
- assert.equal(rates('gpt-5.6',undefined,1,false,'2026-11-30T23:59:59Z').input,4);
- assert.equal(rates('gpt-5.6',undefined,1,false,'2026-12-01T00:00:00Z'),undefined);
+ assert.deepEqual(rates('gpt-5.6',undefined,272000,false,'2026-11-30T23:59:59.999Z'),{input:4,cached:.4,write:5,output:20});
+ const solBaseline='2026-12-01T00:00:00Z';
+ assert.deepEqual(rates('gpt-5.6',undefined,272000,false,solBaseline),{input:5,cached:.5,write:6.25,output:30});
+ assert.deepEqual(rates('gpt-5.6-sol','standard',272001,false,solBaseline),{input:10,cached:1,write:12.5,output:45});
+ assert.deepEqual(rates('gpt-5.6-sol','batch',272001,false,solBaseline),{input:5,cached:.5,write:6.25,output:22.5});
+ assert.deepEqual(rates('gpt-5.6-sol','flex',272000,false,solBaseline),{input:2.5,cached:.25,write:3.125,output:15});
+ assert.deepEqual(rates('gpt-5.6-sol','priority',272001,false,solBaseline),{input:20,cached:2,write:25,output:90});
  assert.equal(price({...sample,timestamp:'2026-11-16T23:59:59Z'}).total,undefined);
  assert.equal(price({...sample,model:'gpt-5.5-pro'}).total,3);
  assert.equal(price({...sample,model:'gpt-5.5-pro',cached:1}).total,undefined);

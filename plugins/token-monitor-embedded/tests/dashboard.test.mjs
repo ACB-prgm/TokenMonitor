@@ -175,6 +175,12 @@ test('actionable insights precede thread usage while empty and healthy placehold
  const html=render({panelId:'p',status:'Monitoring',contextPercent:95});assert.ok(html.indexOf('</header>')<html.indexOf('class="efficiency-insights"'));assert.ok(html.indexOf('class="efficiency-insights"')<html.indexOf('class="thread-usage"'));
  assert.doesNotMatch(render({panelId:'p',status:'Waiting'}),/class="efficiency-insights"/);
 });
+test('cold eligible guidance shows the manual compact command for the selected chat',()=>{
+ const html=render({panelId:'p',status:'Monitoring',task:{id:'a',title:'Selected chat'},available:true,cacheTemperature:'PRES. COLD',compactionTurnPayback:{status:'available',turns:3,calls:6,epochCompleted:1}});
+ assert.match(html,/<summary>Compact now<\/summary>/);
+ assert.match(html,/<strong>Selected chat<\/strong>, type <code>\/compact<\/code>/);
+ assert.doesNotMatch(render({panelId:'p',status:'Monitoring',contextPercent:95}),/Compact now/);
+});
 test('thread allowance estimate leads account remaining in each group',()=>{
  const html=render({panelId:'p',status:'Monitoring',usage:allowanceFixture,fiveHour:{used:7},weekly:{used:20}});const group=html.match(/<div class="allowance-group"[\s\S]*?(?=<div class="allowance-group")/)[0];assert.ok(group.indexOf('Est. ≈12.9% used')<group.indexOf('93%'));assert.match(group,/class="thread-contribution"/);
 });

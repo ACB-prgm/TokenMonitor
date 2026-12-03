@@ -34,6 +34,8 @@ See [efficiency metrics](efficiency-metrics.md) for definitions, thresholds and 
 
 ## Insights and call history
 
+When an eligible forecast appears, **Compact now** shows the native Codex **Compact** command. Run it from the selected chat’s composer once the current turn ends.
+
 Efficiency insights show capacity pressure followed by eligible compact-or-switch guidance. Spending changes, cache reuse and historical compaction losses remain outside insights; the KPI container reports spending and historical payback. The disclosure is hidden when neither capacity pressure nor an eligible forecast applies. Capacity alone never recommends compaction, and token measurements never establish task complexity, success, or quality.
 
 Latest Call summarizes input, output and estimated cost on one line. Compaction Value (out of 100), turn-based payback estimates or unavailable reasons, and complete forecast diagnostics remain in expanded details. Recent Calls preserves mouse/keyboard preview and pinning, adds category costs and explicit units, and shows compactions as separate solid gray bars in Cost and Tokens. Gray bars are not stacked by category. Cost height includes the full attributed request and replacement-write charge after credits; Tokens height is request input plus output, without counting cached or reasoning tokens twice. Consecutive and trailing compactions receive their own chronological slots without changing normal-call numbers. Context and KPIs retain dotted compaction boundaries.

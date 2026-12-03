@@ -28,6 +28,14 @@ export class ThreadUsage {
   #pricing:Pricing;
   constructor(pricing:Pricing=bundledPricing){this.#pricing=pricing;this.source=pricing.source;this.verifiedAt=pricing.verifiedAt;}
   coverage='Recorded unique calls; historical completeness cannot be guaranteed'; cumulativeMismatch=false;
+  include(other: ThreadUsage) {
+    for(const key of ['input','cached','cacheWrite','output','reasoning','pricedCalls','unpricedCalls','assumedTierCalls','cost','cacheSavings'] as const)this[key]+=other[key];
+    for(const key of ['inputComplete','outputComplete','reasoningComplete','cacheComplete'] as const)this[key]&&=other[key];
+    this.costCategories=this.costCategories.map((value,i)=>value+other.costCategories[i]);
+    this.models=[...new Set([...this.models,...other.models])].slice(0,128);
+    this.issues=[...new Set([...this.issues,...other.issues])].slice(0,128);
+    this.cumulativeMismatch||=other.cumulativeMismatch;
+  }
   add(s: Sample) {
     for (const [key,value] of [['input',s.input],['cached',s.cached],['cacheWrite',Math.max(0,s.cacheWrite)]] as const) { const next=this[key]+value; if (Number.isSafeInteger(next)) this[key]=next; else this.inputComplete=false; }
     if (s.outputRecorded && Number.isSafeInteger(this.output+s.output)) this.output+=s.output; else this.outputComplete=false;

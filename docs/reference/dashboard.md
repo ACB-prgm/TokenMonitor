@@ -65,6 +65,8 @@ The preview includes scenario, width, theme, and disconnect controls. Installed 
 
 ## Consolidated Thread Usage
 
+For a readable selected chat, recorded subagent calls roll into the Thread Usage totals, including costs with verified pricing and attributed compaction charges. The **Subagents** row shows recorded call count, input share and partial coverage. The main chat retains its own context reading and recent-call sequence.
+
 The standalone context bar and allowance blocks have been removed. Thread Usage now includes a compact consumed-context ring (about 57px at default scale) aligned with its title and primary cost, with a right-aligned caption to the left, exact values in a keyboard-focusable tooltip, and a compact monitoring/model/effort row. Post-compaction estimates remain explicitly approximate; unknown context remains unavailable.
 
 During compaction, the context ring becomes a spinning arc with `COM` in its stationary center and a “Compacting…” caption, replacing the separate compaction status banner. Its existing context-utilization color thresholds stay in effect. The accessible indicator is indeterminate, and reduced-motion preferences stop the rotation while retaining the compaction label. Completion restores the consumed-context percentage, including the approximate post-compaction value while waiting for the next call.

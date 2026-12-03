@@ -28,10 +28,10 @@ test('only capacity pressure produces guidance without an eligible forecast',()=
  }
 });
 
-const forecastState=(epoch=4)=>state({available:true,compactionTurnPayback:{status:'available',turns:4,calls:6,epochCompleted:epoch,threadTurns:5,historyTurns:20,threadMean:4,historyMean:2,bufferedMean:1.5,source:'thread',buffer:.75,netSavingsUsd:.1}});
-test('compaction guidance appears at equality and above epoch threshold, never earlier',()=>{
- for(const [epoch,expected] of [[3,false],[4,true],[5,true]]){const list=efficiencyInsights(forecastState(epoch));assert.equal(list.some(i=>i.id==='compaction-forecast'),expected);}
- const item=efficiencyInsights(forecastState())[0];assert.match(item.title,/≈4 more turns/);assert.match(item.recommendation,/Continuing work that needs this chat’s context/);assert.match(item.recommendation,/Starting unrelated work/);assert.match(item.details.map(d=>d.value).join(' '),/heuristic, not a statistical confidence bound/);
+const forecastState=(turns=3)=>state({available:true,compactionTurnPayback:{status:'available',turns,calls:6,epochCompleted:1,threadTurns:5,historyTurns:20,threadMean:4,historyMean:2,bufferedMean:1.5,source:'thread',buffer:.75,netSavingsUsd:.1}});
+test('compaction guidance appears through three turns even on a cold cache',()=>{
+ for(const [turns,expected] of [[2,true],[3,true],[4,false]]){const list=efficiencyInsights({...forecastState(turns),cacheTemperature:"PRES. COLD"});assert.equal(list.some(i=>i.id==='compaction-forecast'),expected);}
+ const item=efficiencyInsights(forecastState())[0];assert.match(item.title,/≈3 more turns/);assert.match(item.recommendation,/Continuing work that needs this chat’s context/);assert.match(item.recommendation,/Starting unrelated work/);assert.match(item.details.map(d=>d.value).join(' '),/heuristic, not a statistical confidence bound/);
  for(const extra of [{available:false},{disconnected:true},{compactionTurnPayback:{status:'unavailable',turns:4,epochCompleted:5}},{compactionTurnPayback:undefined}])assert.equal(efficiencyInsights({...forecastState(),...extra}).some(i=>i.id==='compaction-forecast'),false);
 });
 test('capacity precedes forecast and historical losses do not add an insight',()=>{

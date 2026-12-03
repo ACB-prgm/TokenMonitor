@@ -26,7 +26,7 @@ export function efficiencyInsights(s:Monitor):Insight[] {
  const found:Insight[]=[];
  if(s.contextPercent!=null&&s.contextPercent>=85)found.push({id:'capacity',title:'Context approaching capacity',finding:`The context window is ${s.contextPercent.toFixed(1)}% utilized.`,impact:'Less space remains for additional context; this alone does not establish inefficient spending.',recommendation:'Review retained context before adding large inputs. Consider a new thread if you are switching to an unrelated task.',tone:s.contextPercent>=95?'bad':'amber'});
  const forecast=s.compactionTurnPayback,f=s.compactionValue;
- if(s.available===true&&!s.disconnected&&forecast?.status==='available'&&forecast.turns!=null&&forecast.turns<=forecast.epochCompleted){
+ if(s.available===true&&!s.disconnected&&forecast?.status==='available'&&forecast.turns!=null&&forecast.turns<=3){
   const mean=(n?:number)=>n==null?'Unavailable':n.toFixed(2);
   found.push({id:'compaction-forecast',title:`Compaction may pay back in ≈${forecast.turns} more ${forecast.turns===1?'turn':'turns'}`,finding:`Projected break-even is ${forecast.calls} model calls, or approximately ${forecast.turns} more user turns. This epoch has ${forecast.epochCompleted} completed turns.`,impact:`Modeled net savings are ${money(forecast.netSavingsUsd)} over the next ${f?.horizonCalls??20} calls.`,recommendation:'Continuing work that needs this chat’s context? Consider compacting. Starting unrelated work? Consider a new chat.',tone:'neutral',details:[
    {label:'Completed turns',value:`This chat: ${forecast.threadTurns}; other chats: ${forecast.historyTurns}`},

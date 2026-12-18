@@ -28,6 +28,7 @@ function fingerprint(value:any) {
   return hash.update(buffer).digest('hex');
 }
 export type NumericEvent = {kind:"turn";turn:TurnAggregate;timestamp?:string}|{kind:"call";sample:Sample;contextLimit?:number}|{kind:"compaction";timestamp:string;usage?:CompactionUsage;callPosition:number;reason?:string}|{kind:"activity";timestamp:string}|{kind:"retained";tokens:number};
+type CallContext={model?:string;effort?:string;serviceTier?:string;regionalProcessing?:boolean;contextLimit?:number;contextLimitModel?:string};
 export class TelemetryParser {
   readonly turns:TurnCounter;
   private readonly pricing:Pricing;
@@ -39,8 +40,10 @@ export class TelemetryParser {
     if(!options.numericOnly){this.kpiHistory=new HistoryBuilder(this.pricing);this.turnTiming=new TurnTiming();}
     this.turns=new TurnCounter((turn,timestamp)=>this.numericEvent?.({kind:"turn",turn,timestamp}),options.replay);
   }
-  numericCheckpoint(){return {model:this.model,effort:this.effort,serviceTier:this.serviceTier,regionalProcessing:this.regionalProcessing,contextLimit:this.contextLimit,awaitingPostCompactionCall:this.awaitingPostCompactionCall,compactedContext:this.compactedContext,compactions:this.compactions.slice(-1),lastCallModel:this.lastCallModel,callCount:this.callCount,turns:this.turns.checkpoint()};}
-  restoreNumeric(s:ReturnType<TelemetryParser['numericCheckpoint']>){this.model=s.model;this.effort=s.effort;this.serviceTier=s.serviceTier;this.regionalProcessing=s.regionalProcessing;this.contextLimit=s.contextLimit;this.awaitingPostCompactionCall=s.awaitingPostCompactionCall;this.compactedContext=s.compactedContext;this.compactions=s.compactions;this.lastCallModel=s.lastCallModel;this.callCount=s.callCount;this.turns.restore(s.turns);}
+  private callContext():CallContext{return {model:this.model,effort:this.effort,serviceTier:this.serviceTier,regionalProcessing:this.regionalProcessing,contextLimit:this.contextLimit,contextLimitModel:this.contextLimitModel};}
+  private restoreContext(s:CallContext){this.model=s.model;this.effort=s.effort;this.serviceTier=s.serviceTier;this.regionalProcessing=s.regionalProcessing;this.contextLimit=s.contextLimit;this.contextLimitModel=s.contextLimitModel;}
+  numericCheckpoint(){return {...this.callContext(),enclosingContext:this.enclosingContext,awaitingPostCompactionCall:this.awaitingPostCompactionCall,compactedContext:this.compactedContext,compactions:this.compactions.slice(-1),lastCallModel:this.lastCallModel,callCount:this.callCount,turns:this.turns.checkpoint()};}
+  restoreNumeric(s:ReturnType<TelemetryParser['numericCheckpoint']>){this.restoreContext(s);this.enclosingContext=s.enclosingContext;this.awaitingPostCompactionCall=s.awaitingPostCompactionCall;this.compactedContext=s.compactedContext;this.compactions=s.compactions;this.lastCallModel=s.lastCallModel;this.callCount=s.callCount;this.turns.restore(s.turns);}
   private accept(group:string,key:string,set:BoundedSet){return this.options.replay?this.options.replay(group,key):set.add(key);}
   awaitingPostCompactionCall=false; compactedContext?:number; compactions:CompactionDetail[]=[];
   samples:Sample[]=[]; contextLimit?:number; fiveHour?:{used:number;reset?:string}; weekly?:{used:number;reset?:string};
@@ -52,6 +55,7 @@ export class TelemetryParser {
   private reportedOutput?:number; private reportedReasoning?:number; private summedOutput=0; private summedReasoning=0; private outputComplete=true;private reasoningComplete=true;
   readonly attribution=new AttributionEstimator(); contextAttribution=emptyAttribution(); private pendingAttribution?:Attribution;
   private serviceTier?:string;private regionalProcessing?:boolean;
+  private enclosingContext?:CallContext;private contextLimitModel?:string;
   private seenIdentities=new BoundedSet();private seenRecords=new BoundedSet();private seenCumulativeCalls=new BoundedSet();
   get outputTotals(){return this.reportedOutput!=null?{total:this.reportedOutput,reasoning:this.reportedReasoning,source:'reported-cumulative'}:{total:this.callCount>0&&this.outputComplete?this.summedOutput:undefined,reasoning:this.callCount>0&&this.reasoningComplete?this.summedReasoning:undefined,source:'recorded-calls'};}
   consume(line:string|Buffer|RecordValue) {
@@ -60,7 +64,17 @@ export class TelemetryParser {
     if(time)this.numericEvent?.({kind:"activity",timestamp:time});
     if(!this.options.numericOnly)this.activity.consume(type,p);
     const newCompaction=type==='compacted'&&time&&(!this.compactions.length||time>this.compactions.at(-1)!.timestamp)&&this.accept('compaction',fingerprint(p.compaction_response_id??time),this.seenIdentities);
+    const wasNested=this.turns.inNestedTurn;
     if(type!=='compacted'||newCompaction)this.turns.consume(type,p,time);
+    if(!wasNested&&this.turns.inNestedTurn){
+      this.enclosingContext=this.callContext();
+      this.contextLimit=undefined;this.contextLimitModel=undefined;
+      this.contextSegment++;
+    }else if(wasNested&&!this.turns.inNestedTurn&&this.enclosingContext){
+      this.restoreContext(this.enclosingContext);
+      this.enclosingContext=undefined;
+      this.contextSegment++;
+    }
     if(newCompaction){
       const {usage,reason}=recordedCompaction(p,time,{model:this.model,effort:this.effort,serviceTier:this.serviceTier,regionalProcessing:this.regionalProcessing});
       const callPosition=this.callCount-.5;
@@ -74,7 +88,7 @@ export class TelemetryParser {
     if(!this.options.numericOnly&&type==='response_item'&&!this.pendingAttribution&&response)this.pendingAttribution=this.attribution.snapshot();
     if(!this.options.numericOnly)this.attribution.consume(type,p);if(time)this.lastEvent=time;
     if(type==='turn_context'){
-      const next=typeof p.model==='string'?p.model:this.model;if(next!==this.model){this.contextSegment++;this.contextLimit=undefined;this.serviceTier=undefined;this.regionalProcessing=undefined;}
+      const next=typeof p.model==='string'?p.model:this.model;if(next!==this.model){this.contextSegment++;this.contextLimit=undefined;this.contextLimitModel=undefined;this.serviceTier=undefined;this.regionalProcessing=undefined;}
       this.model=next;this.serviceTier=typeof p.service_tier==='string'?p.service_tier:undefined;this.regionalProcessing=typeof p.regional_processing==='boolean'?p.regional_processing:undefined;
       this.effort=typeof p.effort==='string'?p.effort:typeof p.reasoning_effort==='string'?p.reasoning_effort:undefined;
     }
@@ -88,7 +102,9 @@ export class TelemetryParser {
     if(allowances.weekly)this.weekly={used:allowances.weekly.used,reset:allowances.weekly.reset};
     const info=p.info;if(!object(info))return;
     if(typeof r.timestamp==='string'&&!this.accept('record',fingerprint([r.timestamp,info]),this.seenRecords))return;
-    if(integer(info.model_context_window)&&info.model_context_window>0)this.contextLimit=info.model_context_window;
+    const callModel=typeof info.model==='string'?info.model:this.model;
+    const hasWindow=integer(info.model_context_window)&&info.model_context_window>0;
+    if(hasWindow){this.contextLimit=info.model_context_window;this.contextLimitModel=callModel;}
     const cumulative=object(info.total_token_usage)?info.total_token_usage:undefined,u=object(info.last_token_usage)?info.last_token_usage:undefined;
     if(cumulative&&nonnegative(cumulative.input_tokens)&&nonnegative(cumulative.output_tokens)&&u&&integer(u.input_tokens)&&u.input_tokens>0&&nonnegative(u.cached_input_tokens)&&u.cached_input_tokens<=u.input_tokens&&!this.accept('cumulative',fingerprint(cumulative),this.seenCumulativeCalls))return;
     let reportedThisRecord=false;
@@ -101,11 +117,12 @@ export class TelemetryParser {
     const output=integer(u.output_tokens)?u.output_tokens:0,reasoning=integer(u.reasoning_output_tokens)?u.reasoning_output_tokens:0;
     const s:Sample={effort:this.effort,timestamp:time,input,cached,cacheWrite:integer(u.cache_write_input_tokens)?u.cache_write_input_tokens:0,output,reasoning,total:integer(u.total_tokens)?u.total_tokens:undefined,ordinal:integer(r.ordinal)?r.ordinal:undefined,
       outputRecorded:nonnegative(u.output_tokens),reasoningRecorded:nonnegative(u.reasoning_output_tokens)&&u.reasoning_output_tokens<=output,
-      model:typeof info.model==='string'?info.model:this.model,serviceTier:typeof p.service_tier==='string'?p.service_tier:typeof info.service_tier==='string'?info.service_tier:this.serviceTier,regionalProcessing:this.regionalProcessing,
+      model:callModel,serviceTier:typeof p.service_tier==='string'?p.service_tier:typeof info.service_tier==='string'?info.service_tier:this.serviceTier,regionalProcessing:this.regionalProcessing,
       cachedRecorded:nonnegative(u.cached_input_tokens),cacheWriteRecorded:nonnegative(u.cache_write_input_tokens)&&u.cache_write_input_tokens<=input-cached};
     s.price=price(s,this.pricing);
     if(!this.accept('call',fingerprint([r.timestamp,s.input,s.cached,s.output,s.total??-1]),this.seenIdentities))return;
-    if(this.lastCallModel&&s.model!==this.lastCallModel&&!(integer(info.model_context_window)&&info.model_context_window>0))this.contextLimit=undefined;
+    const windowModel=this.contextLimitModel??this.lastCallModel;
+    if(windowModel&&s.model!==windowModel&&!hasWindow){this.contextLimit=undefined;this.contextLimitModel=undefined;}
     const activity=this.activity.take();if(activity)s.activity=activity;
     this.awaitingPostCompactionCall=false;this.compactedContext=undefined;this.contextAttribution=bounded(this.pendingAttribution??this.attribution.snapshot(),input);this.pendingAttribution=undefined;
     this.turns.call(s.model);

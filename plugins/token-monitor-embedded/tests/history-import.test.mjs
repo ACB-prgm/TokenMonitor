@@ -52,6 +52,37 @@ test('bounded batches and append resumes match full parsing across turns and com
  assert.equal(db.recent('a').length,16);assert.equal(db.turns()[0].calls,16);
  const revision=db.revision();assert.equal(importHistory(db,home,f,historyBasis).bytes,0);assert.equal(db.revision(),revision);
 }));
+test('nested guardian usage survives durable checkpoints without interrupting its enclosing turn',()=>fixture(({home,f,db})=>{
+ const root={turn_id:'parent',root_turn_id:'parent'},review={turn_id:'review',root_turn_id:'parent'};
+ const event=(i,type,payload)=>({type:'event_msg',timestamp:stamp(i),payload:{type,...payload}});
+ const nestedModel='gpt-6.1-terra';
+ const rows=[header,event(0,'task_started',{...root,turn_attribution:{turn_trigger:'composer'}}),
+  {...context,payload:{...context.payload,...root,service_tier:'priority'}},call(1),
+  event(2,'task_started',{...review,turn_attribution:{turn_trigger:'guardian_review'}}),
+  {type:'turn_context',timestamp:stamp(3),payload:{...review,model:nestedModel}},
+  call(4,12000),event(5,'task_complete',review),call(6,120000),event(7,'task_complete',root)];
+ delete rows[8].payload.info.model_context_window;
+ writeFileSync(f.file,lines(rows.slice(0,7)));
+ drain(db,home,f);
+ assert.deepEqual(db.turns(),[]);
+ appendFileSync(f.file,lines(rows.slice(7)));
+ drain(db,home,f);
+ const recent=db.recent('a');
+ assert.deepEqual(recent.map(c=>[c.model,c.serviceTier]),[['gpt-6.1-sol','priority'],[nestedModel,undefined],['gpt-6.1-sol','priority']]);
+ assert.deepEqual(db.turns(),[{model:'gpt-6.1-sol',turns:1,calls:2}]);
+ assert.equal(summarize(db.buckets()).calls,3);
+ const parser=new TelemetryParser();
+ rows.forEach(r=>parser.consume(r));
+ assert.equal(parser.contextLimit,475000);
+ assert.deepEqual(parser.turns.snapshot(),{models:db.turns(),epochCompleted:1});
+ const previousBasis=db.internBasis(JSON.stringify({...JSON.parse(historyBasis),version:7}));
+ db.statement('UPDATE history_sources SET basis=? WHERE id=?').run(previousBasis,'a');
+ db.statement("DELETE FROM history_turns WHERE source='a'").run();
+ assert.deepEqual(db.turns(),[]);
+ drain(db,home,f);
+ assert.deepEqual(db.turns(),parser.turns.snapshot().models);
+ assert.equal(summarize(db.buckets()).calls,3);
+}));
 test('restart resumes a partial final line without persisting its contents',()=>fixture(({home,f,db,file})=>{
  const content=lines([header,context,call(1)]);writeFileSync(f.file,content+JSON.stringify(call(2)).slice(0,50));drain(db,home,f);
  assert.equal(summarize(db.buckets()).calls,1);assert.equal(importHistory(db,home,f,historyBasis).bytes,0);

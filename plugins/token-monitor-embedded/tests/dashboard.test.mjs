@@ -194,6 +194,12 @@ test('cold eligible guidance shows the manual compact command for the selected c
 test('thread allowance estimate leads account remaining in each group',()=>{
  const html=render({panelId:'p',status:'Monitoring',usage:allowanceFixture,fiveHour:{used:7},weekly:{used:20}});const group=html.match(/<div class="allowance-group"[\s\S]*?(?=<div class="allowance-group")/)[0];assert.ok(group.indexOf('Est. ≈12.9% used')<group.indexOf('93%'));assert.match(group,/class="thread-contribution"/);
 });
+test('thread usage shows a recorded speed selection with focusable timestamp help',()=>{
+ const view={panelId:'p',status:'Monitoring',task:{id:'a',title:'Selected chat'},available:true};
+ const html=render({...view,speedSetting:{mode:'Fast',recordedAt:'2026-11-19T12:00:02Z'}});
+ assert.match(html,/<span tabindex="0" title="Chat speed setting recorded by Codex on [^"]+">Speed setting <b>Fast<\/b>/);
+ assert.doesNotMatch(render(view),/Speed setting/);
+});
 
  test('provisional KPIs use asterisks with a disclosure explanation and badges in both scopes',()=>{
  const summary={calls:10,priced:10,inputPriced:10,cost:.274,inputCost:.218,overhead:0,costPerCall:.0274,contextPerCall:.0218,paybackRate:100,netSavings:.1,evaluable:2,profitable:2,pending:0,excluded:0,inactivity:0};

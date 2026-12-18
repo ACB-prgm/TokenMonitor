@@ -29,6 +29,13 @@ function fingerprint(value:any) {
 }
 export type NumericEvent = {kind:"turn";turn:TurnAggregate;timestamp?:string}|{kind:"call";sample:Sample;contextLimit?:number}|{kind:"compaction";timestamp:string;usage?:CompactionUsage;callPosition:number;reason?:string}|{kind:"activity";timestamp:string}|{kind:"retained";tokens:number};
 type CallContext={model?:string;effort?:string;serviceTier?:string;regionalProcessing?:boolean;contextLimit?:number;contextLimitModel?:string};
+type SpeedMode='Standard'|'Fast'|'Ultrafast';
+export type SpeedSetting={mode:SpeedMode;recordedAt:string};
+function speedMode(tier:unknown):SpeedMode|undefined{
+  if(tier==='priority'||tier==='fast')return 'Fast';
+  if(tier==='default'||tier==='standard')return 'Standard';
+  if(tier==='ultrafast')return 'Ultrafast';
+}
 export class TelemetryParser {
   readonly turns:TurnCounter;
   private readonly pricing:Pricing;
@@ -56,6 +63,8 @@ export class TelemetryParser {
   readonly attribution=new AttributionEstimator(); contextAttribution=emptyAttribution(); private pendingAttribution?:Attribution;
   private serviceTier?:string;private regionalProcessing?:boolean;
   private enclosingContext?:CallContext;private contextLimitModel?:string;
+  private sessionId?:string;
+  private speed?:{mode?:SpeedMode;recordedAt:string};
   private seenIdentities=new BoundedSet();private seenRecords=new BoundedSet();private seenCumulativeCalls=new BoundedSet();
   get outputTotals(){return this.reportedOutput!=null?{total:this.reportedOutput,reasoning:this.reportedReasoning,source:'reported-cumulative'}:{total:this.callCount>0&&this.outputComplete?this.summedOutput:undefined,reasoning:this.callCount>0&&this.reasoningComplete?this.summedReasoning:undefined,source:'recorded-calls'};}
   consume(line:string|Buffer|RecordValue) {
@@ -92,7 +101,16 @@ export class TelemetryParser {
       this.model=next;this.serviceTier=typeof p.service_tier==='string'?p.service_tier:undefined;this.regionalProcessing=typeof p.regional_processing==='boolean'?p.regional_processing:undefined;
       this.effort=typeof p.effort==='string'?p.effort:typeof p.reasoning_effort==='string'?p.reasoning_effort:undefined;
     }
-    if(!this.options.numericOnly&&type==='session_meta'&&typeof p.title==='string')this.title=p.title;
+    if(!this.options.numericOnly){
+      if(type==='session_meta'){
+        if(typeof p.id==='string')this.sessionId??=p.id;
+        if(typeof p.title==='string')this.title=p.title;
+      }
+      if(type==='event_msg'&&p.type==='thread_settings_applied'&&time&&this.sessionId&&p.thread_id===this.sessionId&&
+        object(p.thread_settings)&&(!this.speed||time>=this.speed.recordedAt)){
+        this.speed={mode:speedMode(p.thread_settings.service_tier),recordedAt:time};
+      }
+    }
     if(type!=='event_msg')return;
     this.turnTiming?.consume(p,time);
     if(!this.options.numericOnly&&p.type==='user_message'&&!this.title)this.title=cleanTitle(p.message);
@@ -155,8 +173,10 @@ export class TelemetryParser {
     compactionValue.observedGrowthPerCall=growth.observed;
     compactionValue.assumptions.growth=growth;compactionValue.assumptions.output=output;
     if(isCompacting||this.awaitingPostCompactionCall)compactionValue.limitation='Waiting for a reliable post-compaction call';
+    const speedSetting:SpeedSetting|undefined=available&&task.id===this.sessionId&&this.speed?.mode?
+      {mode:this.speed.mode,recordedAt:this.speed.recordedAt}:undefined;
     return {version:1,task,turnStats:this.turns.snapshot(),turnTimeMs:available?this.turnTiming?.totalMs:undefined,sessionEnded:session.ended===true,status:!available?'Transcript unavailable · showing last recorded call':isCompacting?'Compacting…':session.ended===true?'Session ended · last recorded call':'Monitoring selected task',available,
-      model:this.lastCallModel??session.model??metadata.model,effort:this.lastCallEffort??metadata.effort,input,cached,fresh,contextLimit:this.contextLimit,contextPercent,callCount:this.callCount,samples:this.samples,
+      model:this.lastCallModel??session.model??metadata.model,effort:this.lastCallEffort??metadata.effort,speedSetting,input,cached,fresh,contextLimit:this.contextLimit,contextPercent,callCount:this.callCount,samples:this.samples,
       latestCompaction:completed,latestPayback:this.kpiHistory?.data.paybacks.at(-1),compactionCost:this.kpiHistory?summarize(this.kpiHistory.data.buckets).overhead:undefined,compactions:this.compactions.filter(c=>c.callPosition>=this.callCount-this.samples.length),isCompacting,awaitingPostCompactionCall:this.awaitingPostCompactionCall,fiveHour:this.fiveHour,weekly:this.weekly,
       attribution:this.contextAttribution,usage:this.usage,outputTotals:this.outputTotals,lastEvent:this.lastEvent,lastCall:last?.timestamp,
       cacheTemperature:cacheTemperature(last?.timestamp,now),contextHealth:health(contextPercent,[40,50,65,75]),freshHealth:fresh!=null&&fresh>=2000&&input&&fresh<=input?health(fresh/input*100,[10,25,37.5,50]):0,compactionValue};

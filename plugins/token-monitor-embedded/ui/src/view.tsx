@@ -1,5 +1,6 @@
 import {compactionLabel,type CompactionDetail} from '../../server/src/compaction.js';
 import type {TurnStats,TurnPayback} from '../../server/src/turns.js';
+import type {SpeedSetting} from '../../server/src/parser.js';
 import {EfficiencyInsights} from './insights.js';
 import {HeaderIcon,ThreadPicker,Settings} from './controls.js';
 import {ResumeControls,ResumeOffer,type ResumeView,type ResumeAction} from './resume.js';
@@ -23,7 +24,7 @@ export type Monitor = { panelId: string; revision?: string; unchanged?: boolean;
   threadCallCount?:number; threadCompactionCost?:number; delegated?:{calls:number;agents:number;input:number;partial:boolean};
   efficiency?:Efficiency;historyError?:string; status: string; selectionSource?: string; followingMode?: string; disconnected?: boolean;
   available?: boolean; input?: number; cached?: number; fresh?: number; contextLimit?: number; contextPercent?: number;
-  contextHealth?: number; freshHealth?: number; model?: string; effort?: string; callCount?: number;
+  contextHealth?: number; freshHealth?: number; model?: string; effort?: string; speedSetting?:SpeedSetting; callCount?: number;
   samples?: Sample[]; compactionCost?:number;compactions?: ({timestamp:string;callPosition:number}&Partial<CompactionDetail>)[]; isCompacting?: boolean;
   awaitingPostCompactionCall?: boolean; lastCall?: string; lastEvent?: string; cacheTemperature?: string;
   fiveHour?: Allowance; weekly?: Allowance;
@@ -97,7 +98,9 @@ function ThreadSummary({s}: {s:Monitor}) {
       return <div className="allowance-group" key={label} aria-label={`${label} allowance`}><span className="allowance-label">{label}</span><strong className="thread-contribution" title="Estimated from this thread's full recorded cost × fixed calibration, across resets; not a rolling-window measurement. May exceed 100%.">Est. {estimate==null?'—':`≈${percent(estimate)} used`}{partial?' · partial':''}</strong><div className="account-remaining" title={help} tabIndex={0} style={{color:resourceColor(q?.awaitingRefresh?undefined:q?.used)}}><strong>{quota(q)}</strong>{!q?.awaitingRefresh&&<span> remaining</span>}</div>{critical&&<small className="critical-reset">Low allowance · Resets {time(q.reset)}</small>}</div>;
     })}</div>
     <div className="usage-line"><span title="Sum of recorded per-call inputs, including repeated context reads">Input <b>{number(u?.input)}</b></span><span title="Cumulative recorded output; thinking included">Output <b>{number(u?.outputComplete?u.output:undefined)}</b></span><span title="Recorded input + output; repeated context is counted on every call">Volume <b>{number(u?.outputComplete?u.input+u.output:undefined)}</b></span></div>
-    {s.task&&<div className="usage-line"><span tabIndex={0} title={turnTimeHelp}>Turn time <b>{turnDuration(s.turnTimeMs)}</b></span></div>}
+    {s.task&&<div className="usage-line"><span tabIndex={0} title={turnTimeHelp}>Turn time <b>{turnDuration(s.turnTimeMs)}</b></span>
+      {s.speedSetting&&<span tabIndex={0} title={`Chat speed setting recorded by Codex on ${time(s.speedSetting.recordedAt)}. Per-call pricing uses its own tier telemetry.`}>Speed setting <b>{s.speedSetting.mode}</b></span>}
+    </div>}
     {d&&<div className="usage-line"><span title="Share of recorded input tokens, including cached input"><b>Subagents</b>{d.calls>0&&u?.input?` · ${percent(d.input/u.input*100)} of input · ${number(d.calls)} calls`:''}{d.partial?' · partial coverage':''}</span></div>}
     <div className="usage-line muted cache-summary"><span title="Cache-read tokens divided by all recorded input tokens">Cached {u?.cacheComplete && u.input ? percent(u.cached/u.input*100):'—'}</span><CacheWarmth s={s}/><span title="Hypothetical ordinary-input cost minus observed input cost. Includes reported cache-write premiums. Priced calls only.">Cache savings {u?.pricedCalls?money(u.cacheSavings):'—'}{u?.unpricedCalls?' (priced calls)':''}</span></div>
     <Stack label="Token composition" values={tokens}/><Stack label={u?.unpricedCalls?"Cost composition (priced calls)":"Cost composition"} values={u?.pricedCalls?u.costCategories:undefined} cost/>

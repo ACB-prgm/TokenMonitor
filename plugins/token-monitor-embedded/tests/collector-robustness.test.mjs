@@ -44,6 +44,38 @@ test('missing or malformed cache counters remain unavailable while recorded zero
   }
 });
 
+test('thread turn time uses Codex durations without adding nested turns or gaps',()=>{
+  const parser=new TelemetryParser(),task={id:'task',title:'Task'};
+  const event=(second,type,turn_id,details={})=>parser.consume({type:'event_msg',timestamp:new Date(Date.UTC(2026,9,20,0,0,second)).toISOString(),payload:{type,turn_id,...details}});
+  const total=()=>parser.snapshot(task).turnTimeMs;
+  event(0,'task_started','first');
+  event(1,'task_started','review',{root_turn_id:'first'});
+  event(2,'task_complete','review',{root_turn_id:'first',duration_ms:1000});
+  assert.equal(total(),undefined);
+  event(5,'task_complete','first',{root_turn_id:'first',duration_ms:4500});
+  event(5,'task_complete','first',{root_turn_id:'first',duration_ms:4500});
+  event(30,'task_started','second');
+  event(31,'task_started','second');
+  event(33,'turn_aborted','second');
+  event(36,'task_complete','orphan');
+  event(40,'task_started','unfinished');
+  assert.equal(total(),7500);
+  assert.equal(parser.snapshot(task,{},{},false).turnTimeMs,undefined);
+});
+
+test('standalone recorded duration is usable and invalid intervals stay unavailable',()=>{
+  const parser=new TelemetryParser(),task={id:'task',title:'Task'};
+  const event=(second,type,turn_id,duration_ms)=>parser.consume({type:'event_msg',timestamp:new Date(Date.UTC(2026,9,20,0,0,second)).toISOString(),payload:{type,turn_id,duration_ms}});
+  event(3,'task_started','reversed');
+  event(2,'task_complete','reversed',-1);
+  event(4,'task_complete','missing','3000');
+  assert.equal(parser.snapshot(task).turnTimeMs,undefined);
+  event(5,'task_aborted','zero',0);
+  assert.equal(parser.snapshot(task).turnTimeMs,0);
+  event(7,'turn_aborted','recorded',1200);
+  assert.equal(parser.snapshot(task).turnTimeMs,1200);
+});
+
 test('invalid cwd metadata cannot make catalogue or snapshots throw',()=>{
   const home=mkdtempSync(path.join(temp,'home-')),file=path.join(home,'task.jsonl');
   writeFileSync(file,JSON.stringify({type:'session_meta',payload:{id:'task',source:'cli'}})+'\n');

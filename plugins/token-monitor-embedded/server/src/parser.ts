@@ -1,7 +1,7 @@
 import {bundledPricing,type Pricing} from './pricing.js';
 import {recordedCompaction,type CompactionDetail,type CompactionUsage} from './compaction.js';
 import {HistoryBuilder,summarize} from './history-builder.js';
-import {TurnCounter,type TurnAggregate} from './turns.js';
+import {TurnCounter,TurnTiming,type TurnAggregate} from './turns.js';
 import {normalizeAllowances} from './allowances.js';
 import {ActivityCollector} from './activity.js';
 import {createHash} from 'node:crypto';
@@ -31,8 +31,14 @@ export type NumericEvent = {kind:"turn";turn:TurnAggregate;timestamp?:string}|{k
 export class TelemetryParser {
   readonly turns:TurnCounter;
   private readonly pricing:Pricing;
+  private readonly turnTiming?:TurnTiming;
   readonly usage:ThreadUsage;
-  constructor(private numericEvent?:(event:NumericEvent)=>void,private options:{numericOnly?:boolean;pricing?:Pricing;replay?:(group:string,key:string)=>boolean}={}){this.pricing=options.pricing??bundledPricing;this.usage=new ThreadUsage(this.pricing);this.kpiHistory=options.numericOnly?undefined:new HistoryBuilder(this.pricing);this.turns=new TurnCounter((turn,timestamp)=>this.numericEvent?.({kind:"turn",turn,timestamp}),options.replay);}
+  constructor(private numericEvent?:(event:NumericEvent)=>void,private options:{numericOnly?:boolean;pricing?:Pricing;replay?:(group:string,key:string)=>boolean}={}){
+    this.pricing=options.pricing??bundledPricing;
+    this.usage=new ThreadUsage(this.pricing);
+    if(!options.numericOnly){this.kpiHistory=new HistoryBuilder(this.pricing);this.turnTiming=new TurnTiming();}
+    this.turns=new TurnCounter((turn,timestamp)=>this.numericEvent?.({kind:"turn",turn,timestamp}),options.replay);
+  }
   numericCheckpoint(){return {model:this.model,effort:this.effort,serviceTier:this.serviceTier,regionalProcessing:this.regionalProcessing,contextLimit:this.contextLimit,awaitingPostCompactionCall:this.awaitingPostCompactionCall,compactedContext:this.compactedContext,compactions:this.compactions.slice(-1),lastCallModel:this.lastCallModel,callCount:this.callCount,turns:this.turns.checkpoint()};}
   restoreNumeric(s:ReturnType<TelemetryParser['numericCheckpoint']>){this.model=s.model;this.effort=s.effort;this.serviceTier=s.serviceTier;this.regionalProcessing=s.regionalProcessing;this.contextLimit=s.contextLimit;this.awaitingPostCompactionCall=s.awaitingPostCompactionCall;this.compactedContext=s.compactedContext;this.compactions=s.compactions;this.lastCallModel=s.lastCallModel;this.callCount=s.callCount;this.turns.restore(s.turns);}
   private accept(group:string,key:string,set:BoundedSet){return this.options.replay?this.options.replay(group,key):set.add(key);}
@@ -74,6 +80,7 @@ export class TelemetryParser {
     }
     if(!this.options.numericOnly&&type==='session_meta'&&typeof p.title==='string')this.title=p.title;
     if(type!=='event_msg')return;
+    this.turnTiming?.consume(p,time);
     if(!this.options.numericOnly&&p.type==='user_message'&&!this.title)this.title=cleanTitle(p.message);
     if(p.type!=='token_count')return;
     const allowances=normalizeAllowances(p.rate_limits,'catalogue',time??'');
@@ -131,7 +138,7 @@ export class TelemetryParser {
     compactionValue.observedGrowthPerCall=growth.observed;
     compactionValue.assumptions.growth=growth;compactionValue.assumptions.output=output;
     if(isCompacting||this.awaitingPostCompactionCall)compactionValue.limitation='Waiting for a reliable post-compaction call';
-    return {version:1,task,turnStats:this.turns.snapshot(),sessionEnded:session.ended===true,status:!available?'Transcript unavailable · showing last recorded call':isCompacting?'Compacting…':session.ended===true?'Session ended · last recorded call':'Monitoring selected task',available,
+    return {version:1,task,turnStats:this.turns.snapshot(),turnTimeMs:available?this.turnTiming?.totalMs:undefined,sessionEnded:session.ended===true,status:!available?'Transcript unavailable · showing last recorded call':isCompacting?'Compacting…':session.ended===true?'Session ended · last recorded call':'Monitoring selected task',available,
       model:this.lastCallModel??session.model??metadata.model,effort:this.lastCallEffort??metadata.effort,input,cached,fresh,contextLimit:this.contextLimit,contextPercent,callCount:this.callCount,samples:this.samples,
       latestCompaction:completed,latestPayback:this.kpiHistory?.data.paybacks.at(-1),compactionCost:this.kpiHistory?summarize(this.kpiHistory.data.buckets).overhead:undefined,compactions:this.compactions.filter(c=>c.callPosition>=this.callCount-this.samples.length),isCompacting,awaitingPostCompactionCall:this.awaitingPostCompactionCall,fiveHour:this.fiveHour,weekly:this.weekly,
       attribution:this.contextAttribution,usage:this.usage,outputTotals:this.outputTotals,lastEvent:this.lastEvent,lastCall:last?.timestamp,

@@ -27,7 +27,7 @@ export type Monitor = { panelId: string; revision?: string; unchanged?: boolean;
   samples?: Sample[]; compactionCost?:number;compactions?: ({timestamp:string;callPosition:number}&Partial<CompactionDetail>)[]; isCompacting?: boolean;
   awaitingPostCompactionCall?: boolean; lastCall?: string; lastEvent?: string; cacheTemperature?: string;
   fiveHour?: Allowance; weekly?: Allowance;
-  compactionValue?: CompactionForecast;turnStats?:TurnStats;compactionTurnPayback?:TurnPayback;sessionEnded?:boolean;
+  compactionValue?: CompactionForecast;turnStats?:TurnStats;turnTimeMs?:number;compactionTurnPayback?:TurnPayback;sessionEnded?:boolean;
   attribution?: {contributors: {name: string; calls: number; tokens: number}[]; skillCount: number; callCount: number; afterCompaction: boolean};
   usage?: Usage; outputTotals?: {total?: number; reasoning?: number; source: string}; catalogueQuery?:string;matchCount?:number;shownCount?:number;discovery?:{targeting?:boolean;state:string;index:string;lastCompleted?:string;readable:number;missing:number;unreadable:number;malformed:number;excluded:number};tasks?: Task[]; completedAt?: string };
 const time = (date?: string) => date ? new Date(date).toLocaleString() : '—';
@@ -35,6 +35,16 @@ const quota = (a?: Allowance) => a?.awaitingRefresh ? 'Awaiting refresh' : a ? p
 const attributionHelp = 'Estimate from recorded tool arguments and result text, about 4 characters per token, bounded by latest input. Covers retained history, not the entire session. Wrapped calls count once. Images, hidden tool schemas and skill catalogs are excluded. Compaction summaries cannot be attributed.';
 const cacheHelp = 'Predicted cache availability before the next call: warm under 30 minutes; uncertain through 120 minutes; presumed cold afterward. Actual cache reuse may differ.';
 const compactionHelp = 'Compaction Value estimates the percentage of avoidable context-processing cost saved over the next 20 calls, including compaction overhead and long-context pricing.';
+const turnTimeHelp = 'Elapsed time in recorded completed and interrupted turns, including tools and waits within each turn.';
+function turnDuration(ms?:number) {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—';
+  if (ms > 0 && ms < 1000) return '<1s';
+  const seconds = Math.floor(ms / 1000);
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m ${seconds % 60}s`;
+  return `${seconds}s`;
+}
 function resourceColor(percent?:number){return percent==null?'var(--muted)':percent>=95?'var(--health-red)':percent>=85?'var(--health-amber)':'var(--ink)';}
 function health(level = 0) {
   const stops = ['var(--ink)','var(--health-amber)','var(--health-orange)','var(--health-red)'];
@@ -87,6 +97,7 @@ function ThreadSummary({s}: {s:Monitor}) {
       return <div className="allowance-group" key={label} aria-label={`${label} allowance`}><span className="allowance-label">{label}</span><strong className="thread-contribution" title="Estimated from this thread's full recorded cost × fixed calibration, across resets; not a rolling-window measurement. May exceed 100%.">Est. {estimate==null?'—':`≈${percent(estimate)} used`}{partial?' · partial':''}</strong><div className="account-remaining" title={help} tabIndex={0} style={{color:resourceColor(q?.awaitingRefresh?undefined:q?.used)}}><strong>{quota(q)}</strong>{!q?.awaitingRefresh&&<span> remaining</span>}</div>{critical&&<small className="critical-reset">Low allowance · Resets {time(q.reset)}</small>}</div>;
     })}</div>
     <div className="usage-line"><span title="Sum of recorded per-call inputs, including repeated context reads">Input <b>{number(u?.input)}</b></span><span title="Cumulative recorded output; thinking included">Output <b>{number(u?.outputComplete?u.output:undefined)}</b></span><span title="Recorded input + output; repeated context is counted on every call">Volume <b>{number(u?.outputComplete?u.input+u.output:undefined)}</b></span></div>
+    {s.task&&<div className="usage-line"><span tabIndex={0} title={turnTimeHelp}>Turn time <b>{turnDuration(s.turnTimeMs)}</b></span></div>}
     {d&&<div className="usage-line"><span title="Share of recorded input tokens, including cached input"><b>Subagents</b>{d.calls>0&&u?.input?` · ${percent(d.input/u.input*100)} of input · ${number(d.calls)} calls`:''}{d.partial?' · partial coverage':''}</span></div>}
     <div className="usage-line muted cache-summary"><span title="Cache-read tokens divided by all recorded input tokens">Cached {u?.cacheComplete && u.input ? percent(u.cached/u.input*100):'—'}</span><CacheWarmth s={s}/><span title="Hypothetical ordinary-input cost minus observed input cost. Includes reported cache-write premiums. Priced calls only.">Cache savings {u?.pricedCalls?money(u.cacheSavings):'—'}{u?.unpricedCalls?' (priced calls)':''}</span></div>
     <Stack label="Token composition" values={tokens}/><Stack label={u?.unpricedCalls?"Cost composition (priced calls)":"Cost composition"} values={u?.pricedCalls?u.costCategories:undefined} cost/>

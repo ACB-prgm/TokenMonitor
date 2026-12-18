@@ -24,6 +24,16 @@ test('capacity, allowances, spending and cost chart appear in compact mode witho
  assert.match(html,/Context window consumed/);assert.doesNotMatch(html,/<progress|class="capacity"/);assert.match(html,/5-hour allowance/);assert.match(html,/94%/);assert.match(html,/51%/);assert.match(html,/API-equivalent/);assert.match(html,/Token composition/);assert.match(html,/Cost composition/);assert.match(html,/aria-pressed="true">Cost/);assert.match(html,/Transcript reads are incremental/);assert.doesNotMatch(html,/Lock|locked|Unlock/);assert.doesNotMatch(html,/<details[^>]* open/g);
  const expanded=render(s,true);assert.match(expanded,/<details[^>]* open/g);assert.doesNotMatch(expanded,/>Compact<\/button>|>Expand<\/button>/);
 });
+test('thread usage displays recorded turn time and distinguishes missing timing from zero',()=>{
+  const state={panelId:'p',status:'Monitoring',task:{id:'a',title:'Task'}};
+  const row=turnTimeMs=>render({...state,turnTimeMs}).match(/Turn time <b>([^<]*)<\/b>/)?.[1];
+  assert.equal(row(125000),'2m 5s');
+  assert.equal(row(7260000),'2h 1m');
+  assert.equal(row(25),'&lt;1s');
+  assert.equal(row(0),'0s');
+  assert.equal(row(undefined),'—');
+});
+
 test('missing pricing and cache data stay visibly unavailable',()=>{
  const html=render({panelId:'p',status:'Waiting',callCount:1,samples:[],usage:{input:100,cached:0,cacheWrite:0,output:0,reasoning:0,cacheComplete:false,outputComplete:false,reasoningComplete:false,pricedCalls:0,unpricedCalls:1,cost:0,cacheSavings:0,costCategories:[0,0,0,0,0,0],issues:['Unknown model'],models:[],cumulativeMismatch:true}});
  assert.match(html,/partial/);assert.match(html,/Unknown model/);assert.match(html,/Breakdown unavailable/);assert.match(html,/missing calls cannot be priced/);assert.doesNotMatch(html,/>\$0.00<\/strong>/);

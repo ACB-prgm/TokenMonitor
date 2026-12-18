@@ -1,4 +1,28 @@
-import {BoundedSet,date,type CompactionForecast,type RecordValue} from './metrics.js';
+import {BoundedSet,date,nonnegative,type CompactionForecast,type RecordValue} from './metrics.js';
+
+export class TurnTiming {
+  private start?: {id:string; at:number};
+  private seen = new BoundedSet();
+  totalMs?: number;
+
+  consume(p:RecordValue, timestamp?:string) {
+    const id = p.turn_id;
+    if (typeof id !== 'string' || !id || (typeof p.root_turn_id === 'string' && p.root_turn_id !== id)) return;
+    if (p.type === 'task_started') {
+      if (timestamp && this.seen.add(`start:${id}`)) this.start = {id, at:Date.parse(timestamp)};
+      return;
+    }
+    if (p.type !== 'task_complete' && p.type !== 'task_aborted' && p.type !== 'turn_aborted') return;
+    const started = this.start?.id === id ? this.start.at : undefined;
+    if (started != null) this.start = undefined;
+    const duration = nonnegative(p.duration_ms) ? p.duration_ms :
+      timestamp && started != null ? Date.parse(timestamp) - started : undefined;
+    if (!nonnegative(duration) || !this.seen.add(`end:${id}`)) return;
+    const total = (this.totalMs ?? 0) + duration;
+    if (nonnegative(total)) this.totalMs = total;
+  }
+}
+
 export type TurnAggregate={model:string;turns:number;calls:number};
 export type TurnStats={models:TurnAggregate[];epochCompleted:number};
 /** Numeric lifecycle accounting; no prompt, response or tool content is retained. */

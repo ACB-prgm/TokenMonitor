@@ -27,7 +27,13 @@ const panels = new Panels(collector);
 let continuation:Continuation|undefined;
 const continuations=()=>continuation??=new Continuation(stateRoot(),collector.account,undefined,undefined,id=>!!collector.store.metadata(id,true)[0]?.archived,()=>collector.store.continuationTargets());
 try{continuations();}catch{/* Settings storage must not prevent local telemetry. */}
-const resumeState=async(panelId:string)=>{try{const {threadId,sourceThreadId}=panels.context(panelId);return threadId&&sourceThreadId?continuations().view(threadId,sourceThreadId):{available:false,enabled:false,offer:false,message:'Choose a chat.'};}catch{return {available:false,enabled:false,offer:false,message:'Continuation settings storage unavailable.'};}};
+const resumeState=(panelId:string)=>{
+  try{
+    const {threadId,sourceThreadId}=panels.context(panelId);
+    if(threadId&&sourceThreadId)return continuations().cachedView(threadId,sourceThreadId);
+    return {available:false,enabled:false,mode:'off',offer:false,message:'Choose a chat.'};
+  }catch{return {available:false,enabled:false,mode:'off',offer:false,message:'Continuation settings storage unavailable.'};}
+};
 process.on('exit',()=>continuation?.close());
 process.stdin.on('end',()=>continuation?.close());
 process.on('SIGTERM',()=>continuation?.close());
@@ -92,7 +98,7 @@ server.registerTool('get_monitor_state', {
     action: z.enum(['select','rescan']).optional(),query:z.string().max(200).optional(),includeArchived:z.boolean().optional(), revision: z.string().max(500).optional() },
   annotations: {...annotations,openWorldHint:true}, _meta: { ui: { visibility: ['app'] } },
 }, async (args, extra) => {
-  try { const monitor=await panels.state(args.panelId, args, hostID(extra));return { content: [], _meta: { monitor, updates: await updateState(),resume:await resumeState(args.panelId) } }; }
+  try { const monitor=await panels.state(args.panelId, args, hostID(extra));return { content: [], _meta: { monitor, updates: await updateState(),resume:resumeState(args.panelId) } }; }
   catch { return { isError: true, content: [], _meta: { error: 'Task unavailable. Refresh the local task list.' } }; }
 });
 server.registerTool('manage_continuation',{

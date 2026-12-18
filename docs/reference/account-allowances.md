@@ -32,6 +32,8 @@ Observed remaining allowance is `100% − account used percentage`, clamped for 
 
 In **Settings → Continue after reset**, choose **Off** (the default), **Current thread**, or **All threads** (existing and future eligible local chats on this host). The choice persists. When a fresh five-hour observation reaches 90% used, the panel can offer the same setting. **Not now** dismisses that offer for the selected chat and reset window.
 
+The panel checks continuation status in the background and reuses each chat's result for up to 15 seconds before refreshing it. Selecting a chat and refreshing metrics can proceed while a status check is pending. Changes to continuation permissions still use live validation.
+
 With permission enabled, the worker checks for a latest failed turn with confirmed usage-limit evidence. It checks about every 15 seconds, waits until five seconds after any known blocking resets, and verifies fresh capacity and the unchanged idle thread before sending one continuation. A weekly or other metered limit can also block dispatch. Completed work, manually interrupted work, temporary rate limits and ambiguous failures do not qualify. A new turn or switching the setting off cancels a waiting attempt. The worker pauses for unavailable or archived chats, identity changes, or missing live evidence. It does not resend after uncertain delivery.
 
 If the desktop app omits the turn's error code, Token Monitor recognizes standard Codex usage-limit messages. Workspace spend caps and messages directing you to a workspace owner still require manual action.

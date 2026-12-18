@@ -6,7 +6,7 @@ import {readFileSync,readdirSync,lstatSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {acceptedTranscript,atomicJSON,codexHome,stateRoot,validID,withStateLock} from './platform.js';
-import {cleanTitle,price,type RecordValue} from './metrics.js';
+import {cleanTitle,price,ThreadUsage,type RecordValue} from './metrics.js';
 import {TelemetryParser} from './parser.js';
 import {ThreadDiscovery} from './discovery.js';
 import {JSONLTail} from './tail.js';
@@ -17,6 +17,7 @@ import type {Efficiency} from './efficiency.js';
 import {PricingCache,type PricingSnapshot} from './pricing-cache.js';
 import {performance} from 'node:perf_hooks';
 import {PersonalGrowthHistory} from './growth-history.js';
+import {SubagentUsage} from './subagents.js';
 type Session={session_id:string;transcript_path:string;title?:string;cwd?:string;model?:string;turn_id?:string;hook_event_name?:string;ended?:boolean;updated_at?:string};
 type Hook={sequence:string;session:Session};
 type Entry={pricingBasis:string;parser:TelemetryParser;tail:JSONLTail;path:string;session:Session;touched:number};
@@ -26,6 +27,8 @@ export class TelemetryStore {
   readonly pricing:PricingCache;
   private entries=new Map<string,Entry>();
   private growthHistory:PersonalGrowthHistory;
+  private indexFile?:string;
+  private subagents:SubagentUsage;
   efficiency?:HistoryClient;
   readonly discovery:ThreadDiscovery;
   indexStatus="unavailable";
@@ -33,7 +36,7 @@ export class TelemetryStore {
   private catalogueCache?:{key:string;rowsById:Map<any,RecordValue>;items:Map<string,{id:string;title:string;workspace?:string;archived?:boolean;updated:number}>};
   private saved=new Map<string,{id:string;title:string;workspace?:string}>();
   private indexed=new Map<string,RecordValue>();
-  constructor(readonly home=codexHome()){this.pricing=new PricingCache(home);this.growthHistory=new PersonalGrowthHistory(home);this.discovery=new ThreadDiscovery(home);}
+  constructor(readonly home=codexHome()){this.pricing=new PricingCache(home);this.growthHistory=new PersonalGrowthHistory(home);this.discovery=new ThreadDiscovery(home);this.subagents=new SubagentUsage(home);}
   private hookFile(id?:string){return id?path.join(stateRoot(this.home),'tasks',id+'.json'):path.join(stateRoot(this.home),'latest-hook.json');}
   hook(id?:string):Hook|undefined {if(id!=null&&!validID(id))return;try{
     const file=this.hookFile(id),s=lstatSync(file);if(!s.isFile()||s.size>=65536)return;
@@ -50,7 +53,7 @@ export class TelemetryStore {
       const columns=new Set((db.prepare('PRAGMA table_info(threads)').all() as RecordValue[]).map(c=>c.name));
       if(!['id','title','rollout_path'].every(c=>columns.has(c)))continue;
       const title=columns.has('name')?"COALESCE(NULLIF(name, ''), title)":'title';
-      this.indexStatus='available';
+      this.indexStatus='available';this.indexFile=path.join(this.home,file);
       const optional=(name:string)=>columns.has(name)?name:'NULL';
       const where=id?'WHERE id = ?':!includeArchived&&columns.has('archived')?'WHERE archived = 0':'';
       const order=columns.has('updated_at')?'updated_at DESC, id':'id';
@@ -141,6 +144,7 @@ export class TelemetryStore {
     const personal=this.growthHistory.read(()=>[{id,file:source},...this.metadata(undefined,true).filter(row=>row.id!==id).map(row=>({id:row.id,file:row.rollout_path}))],p.lastCallModel,p.growthIntervals,now);
     return p.snapshot(this.task(s,cleanTitle(s.title)??cleanTitle(metadata.title)??p.title),s,metadata,available,now,personal);
   }
+  delegatedUsage(id:string,active:PricingSnapshot){return this.indexFile?this.subagents.read(id,this.indexFile,active):undefined;}
   allowanceFiles(id:string){
     const sessions=[this.resolve(id),this.hook()?.session,...this.metadata().map(row=>({session_id:row.id,transcript_path:row.rollout_path}))];
     return sessions.flatMap(s=>s&&acceptedTranscript(s.transcript_path,s.session_id,this.home)?[s.transcript_path]:[]);
@@ -163,7 +167,12 @@ export class Collector {
     if(this.pricingRefreshEnabled&&snapshot?.available&&snapshot.model&&!active.pricing.hasModel(snapshot.model))this.refreshPricing();let efficiency:Efficiency|undefined,historyError:string|undefined;try{efficiency=await this.store.efficiency?.snapshot(params.taskId);if(efficiency)this.lastHistory={id:params.taskId,value:efficiency};}catch{historyError='Historical storage is temporarily unavailable. Showing committed data where available; collection will retry automatically.';if(this.lastHistory?.id===params.taskId)efficiency=this.lastHistory.value;}
     if(efficiency&&efficiency.pricingRevision!==active.basis)efficiency={...efficiency,comparisonReady:false,threadPricingCurrent:false};
     const fallback=!snapshot&&efficiency?{task:this.store.taskMetadata(params.taskId),callCount:efficiency.thread.calls,compactions:efficiency.threadCompactions?.filter(c=>c.callPosition>=efficiency.thread.calls-(efficiency.threadSamples?.length??0)),samples:efficiency.threadSamples?.map(s=>({...s,price:efficiency?.threadPricingCurrent?price(s,active.pricing):undefined})),lastCall:efficiency.threadSamples?.at(-1)?.timestamp,status:'Saved history · source transcript unavailable',available:false}:undefined;
-    const state={...fallback,...snapshot,efficiency,historyError,compactionTurnPayback:estimateTurnPayback({forecast:snapshot?.compactionValue,stats:snapshot?.turnStats,history:efficiency?.turns?.other,ready:!historyError&&efficiency?.turns?.ready===true,available:snapshot?.available===true,lastCall:snapshot?.lastCall,now:Date.now(),isCompacting:snapshot?.isCompacting,awaitingPostCompactionCall:snapshot?.awaitingPostCompactionCall,ended:snapshot?.sessionEnded,latestPayback:snapshot?.latestPayback,latestCompaction:snapshot?.latestCompaction})};
+    const state={...fallback,...snapshot,efficiency,historyError,compactionTurnPayback:estimateTurnPayback({forecast:snapshot?.compactionValue,stats:snapshot?.turnStats,history:efficiency?.turns?.other,ready:!historyError&&efficiency?.turns?.ready===true,available:snapshot?.available===true,lastCall:snapshot?.lastCall,now:Date.now(),isCompacting:snapshot?.isCompacting,awaitingPostCompactionCall:snapshot?.awaitingPostCompactionCall,latestPayback:snapshot?.latestPayback,latestCompaction:snapshot?.latestCompaction})};
+    const delegated=snapshot&&this.store.delegatedUsage(params.taskId,active);
+    if(snapshot&&delegated){
+      const usage=new ThreadUsage(active.pricing);usage.include(snapshot.usage);usage.include(delegated.usage);
+      Object.assign(state,{usage,threadCallCount:snapshot.callCount+delegated.calls,threadCompactionCost:(snapshot.compactionCost??0)+delegated.compactionCost,delegated:{calls:delegated.calls,agents:delegated.agents,input:delegated.usage.input,partial:delegated.partial}});
+    }
     const allowances=chooseAllowances(this.account.snapshot(),local);
     state.fiveHour=allowances.fiveHour;state.weekly=allowances.weekly;
     const revision=createHash('sha256').update(JSON.stringify(state)).digest('hex');return params.revision===revision?{revision,unchanged:true}:{revision,state};

@@ -24,6 +24,16 @@ test('capacity, allowances, spending and cost chart appear in compact mode witho
  assert.match(html,/Context window consumed/);assert.doesNotMatch(html,/<progress|class="capacity"/);assert.match(html,/5-hour allowance/);assert.match(html,/94%/);assert.match(html,/51%/);assert.match(html,/API-equivalent/);assert.match(html,/Token composition/);assert.match(html,/Cost composition/);assert.match(html,/aria-pressed="true">Cost/);assert.match(html,/Transcript reads are incremental/);assert.doesNotMatch(html,/Lock|locked|Unlock/);assert.doesNotMatch(html,/<details[^>]* open/g);
  const expanded=render(s,true);assert.match(expanded,/<details[^>]* open/g);assert.doesNotMatch(expanded,/>Compact<\/button>|>Expand<\/button>/);
 });
+test('thread usage displays recorded turn time and distinguishes missing timing from zero',()=>{
+  const state={panelId:'p',status:'Monitoring',task:{id:'a',title:'Task'}};
+  const row=turnTimeMs=>render({...state,turnTimeMs}).match(/Turn time <b>([^<]*)<\/b>/)?.[1];
+  assert.equal(row(125000),'2m 5s');
+  assert.equal(row(7260000),'2h 1m');
+  assert.equal(row(25),'&lt;1s');
+  assert.equal(row(0),'0s');
+  assert.equal(row(undefined),'—');
+});
+
 test('missing pricing and cache data stay visibly unavailable',()=>{
  const html=render({panelId:'p',status:'Waiting',callCount:1,samples:[],usage:{input:100,cached:0,cacheWrite:0,output:0,reasoning:0,cacheComplete:false,outputComplete:false,reasoningComplete:false,pricedCalls:0,unpricedCalls:1,cost:0,cacheSavings:0,costCategories:[0,0,0,0,0,0],issues:['Unknown model'],models:[],cumulativeMismatch:true}});
  assert.match(html,/partial/);assert.match(html,/Unknown model/);assert.match(html,/Breakdown unavailable/);assert.match(html,/missing calls cannot be priced/);assert.doesNotMatch(html,/>\$0.00<\/strong>/);
@@ -175,8 +185,20 @@ test('actionable insights precede thread usage while empty and healthy placehold
  const html=render({panelId:'p',status:'Monitoring',contextPercent:95});assert.ok(html.indexOf('</header>')<html.indexOf('class="efficiency-insights"'));assert.ok(html.indexOf('class="efficiency-insights"')<html.indexOf('class="thread-usage"'));
  assert.doesNotMatch(render({panelId:'p',status:'Waiting'}),/class="efficiency-insights"/);
 });
+test('cold eligible guidance shows the manual compact command for the selected chat',()=>{
+ const html=render({panelId:'p',status:'Monitoring',task:{id:'a',title:'Selected chat'},available:true,cacheTemperature:'PRES. COLD',compactionTurnPayback:{status:'available',turns:3,calls:6,epochCompleted:1}});
+ assert.match(html,/<summary>Compact now<\/summary>/);
+ assert.match(html,/<strong>Selected chat<\/strong>, type <code>\/compact<\/code>/);
+ assert.doesNotMatch(render({panelId:'p',status:'Monitoring',contextPercent:95}),/Compact now/);
+});
 test('thread allowance estimate leads account remaining in each group',()=>{
  const html=render({panelId:'p',status:'Monitoring',usage:allowanceFixture,fiveHour:{used:7},weekly:{used:20}});const group=html.match(/<div class="allowance-group"[\s\S]*?(?=<div class="allowance-group")/)[0];assert.ok(group.indexOf('Est. ≈12.9% used')<group.indexOf('93%'));assert.match(group,/class="thread-contribution"/);
+});
+test('thread usage shows a recorded speed selection with focusable timestamp help',()=>{
+ const view={panelId:'p',status:'Monitoring',task:{id:'a',title:'Selected chat'},available:true};
+ const html=render({...view,speedSetting:{mode:'Fast',recordedAt:'2026-11-19T12:00:02Z'}});
+ assert.match(html,/<span tabindex="0" title="Chat speed setting recorded by Codex on [^"]+">Speed setting <b>Fast<\/b>/);
+ assert.doesNotMatch(render(view),/Speed setting/);
 });
 
  test('provisional KPIs use asterisks with a disclosure explanation and badges in both scopes',()=>{

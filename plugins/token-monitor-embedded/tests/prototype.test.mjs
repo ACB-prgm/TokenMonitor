@@ -15,12 +15,12 @@ import path from 'node:path';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const testHome = await mkdtemp(path.join(tmpdir(), 'embedded-prototype-'));
 after(() => rm(testHome, { recursive: true, force: true }));
-async function connectedClient(env = {}) {
+async function connectedClient(env = {}, nodeArgs = []) {
   const client = new Client({ name: 'embedded-prototype-tests', version: '0.1.0' });
   const manifest = JSON.parse(await readFile(root + '/.mcp.json', 'utf8'));
   const config = manifest.mcpServers['token-monitor-embedded'];
   const transport = new StdioClientTransport({ command: process.execPath,
-    args: [path.join(root,'server/dist/index.mjs')], cwd: path.resolve(root, config.cwd), stderr: 'pipe',
+    args: [...nodeArgs, path.join(root,'server/dist/index.mjs')], cwd: path.resolve(root, config.cwd), stderr: 'pipe',
     env: { ...process.env, CODEX_HOME: testHome, ...env } });
   await client.connect(transport);
   return { client, transport };
@@ -95,6 +95,59 @@ test('explicit inline requests have their own snapshot without changing the live
     assert.equal(manual._meta.monitor.presentation, 'turn-summary');
     assert.ok(manual._meta.monitor.panelId);
   } finally { await client.close(); }
+});
+
+test('a stalled continuation bridge cannot block telemetry or thread selection', async () => {
+  const home = await mkdtemp(path.join(testHome, 'continuation poll '));
+  const ids = [randomUUID(), randomUUID()];
+  const sessions = path.join(home, 'sessions');
+  await mkdir(sessions);
+  for(const id of ids)await writeFile(path.join(sessions,`rollout-${id}.jsonl`),
+    JSON.stringify({type:'session_meta',timestamp:new Date().toISOString(),payload:{id,source:'cli'}})+'\n');
+  const preload = path.join(home, 'bridge.cjs');
+  const marker = path.join(home, 'bridge-calls.jsonl');
+  await writeFile(preload, `
+    const net = require('node:net');
+    const {EventEmitter} = require('node:events');
+    const {appendFileSync} = require('node:fs');
+    const connect = net.createConnection;
+    net.createConnection = function (pipe, ...args) {
+      if (pipe !== 'test-continuation-bridge') return connect.call(this, pipe, ...args);
+      const socket = new EventEmitter();
+      socket.destroy = () => {};
+      socket.write = frame => {
+        const {params} = JSON.parse(frame.subarray(4));
+        if (params.tool === 'read_thread') {
+          appendFileSync(process.env.TEST_CONTINUATION_CALLS, JSON.stringify(params.arguments.threadId) + '\\n');
+          return;
+        }
+        const body = Buffer.from(JSON.stringify({jsonrpc:'2.0',id:1,result:{success:true,contentItems:[{type:'inputText',text:'{"accountId":"test"}'}]}}));
+        const header = Buffer.alloc(4);
+        header.writeUInt32LE(body.length);
+        queueMicrotask(() => socket.emit('data', Buffer.concat([header, body])));
+      };
+      queueMicrotask(() => socket.emit('connect'));
+      return socket;
+    };
+  `);
+  await writeFile(marker, '');
+  const {client} = await connectedClient({
+    CODEX_HOME:home,CODEX_APP_TOOLS_PIPE_PATH:'test-continuation-bridge',TEST_CONTINUATION_CALLS:marker,
+  },['--require',preload]);
+  try {
+    const opened=await client.callTool({name:'open_monitor',arguments:{},_meta:{threadId:ids[0]}});
+    const {panelId}=opened._meta.monitor;
+    const refresh=async args=>client.callTool({name:'get_monitor_state',arguments:{panelId,...args}},undefined,{timeout:5000});
+    const original=await refresh({});
+    assert.equal(original._meta.monitor.selectedId,ids[0]);
+    assert.equal(original._meta.resume.threadId,ids[0]);
+    assert.equal(original._meta.resume.available,false);
+    await refresh({});
+    const selected=await refresh({action:'select',taskId:ids[1]});
+    assert.equal(selected._meta.monitor.selectedId,ids[1]);
+    assert.equal(selected._meta.resume.threadId,ids[1]);
+    assert.deepEqual((await readFile(marker,'utf8')).trim().split('\n').map(line=>JSON.parse(line)),ids);
+  } finally {await client.close();}
 });
 
 test('six silent metadata command hooks include one first-prompt instruction, without Stop continuations', async () => {

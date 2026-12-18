@@ -32,6 +32,10 @@ The catalogue combines Codex metadata with validated local JSONL headers. Initia
 
 [Discovery implementation](../../plugins/token-monitor-embedded/server/src/discovery.ts) and [DEV cold-start checks](../../scripts/dev.test.mjs) cover this boundary.
 
+## Delegated usage
+
+The live Thread Usage rollup reads Codex’s local spawn relationships and verifies each child transcript against its immediate parent. It can include nested children and Codex-compressed child copies alongside plain JSONL, skipping inherited history by its recorded starting ordinal or child creation time. Coverage is limited to 128 local descendants and 16 MiB per child transcript, and the panel marks detected missing or unreadable children as partial. This read does not add children to the chat selector, global analytics or historical comparisons.
+
 ## Source and tests
 
 [Implementation](../../plugins/token-monitor-embedded/server/src/history-database.ts) · [Regression tests](../../plugins/token-monitor-embedded/tests/history-import.test.mjs) · [Documentation index](../index.md)

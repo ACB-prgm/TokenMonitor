@@ -27,7 +27,13 @@ const panels = new Panels(collector);
 let continuation:Continuation|undefined;
 const continuations=()=>continuation??=new Continuation(stateRoot(),collector.account,undefined,undefined,id=>!!collector.store.metadata(id,true)[0]?.archived,()=>collector.store.continuationTargets());
 try{continuations();}catch{/* Settings storage must not prevent local telemetry. */}
-const resumeState=async(panelId:string)=>{try{const {threadId,sourceThreadId}=panels.context(panelId);return threadId&&sourceThreadId?continuations().view(threadId,sourceThreadId):{available:false,enabled:false,offer:false,message:'Choose a chat.'};}catch{return {available:false,enabled:false,offer:false,message:'Continuation settings storage unavailable.'};}};
+const resumeState=(panelId:string)=>{
+  try{
+    const {threadId,sourceThreadId}=panels.context(panelId);
+    if(threadId&&sourceThreadId)return continuations().cachedView(threadId,sourceThreadId);
+    return {available:false,enabled:false,mode:'off',offer:false,message:'Choose a chat.'};
+  }catch{return {available:false,enabled:false,mode:'off',offer:false,message:'Continuation settings storage unavailable.'};}
+};
 process.on('exit',()=>continuation?.close());
 process.stdin.on('end',()=>continuation?.close());
 process.on('SIGTERM',()=>continuation?.close());
@@ -71,14 +77,17 @@ const hookInput = {
 };
 server.registerTool('open_monitor', {
   title: serverDisplayName,
-  description: 'Open the expanded local TokenMonitor panel when requested by the user or by the enabled first-prompt startup instruction. Call once per chat for automatic startup; do not reopen on subsequent turns unless the user requests it. Attaching or mentioning the plugin alone does not open it. After opening, the panel refreshes directly without further model calls.',
+  description: isDev
+    ? 'Open the local Token Monitor DEV panel when the user asks. The panel refreshes directly without further model calls.'
+    : 'Open the expanded local TokenMonitor panel when requested by the user or by the enabled first-prompt startup instruction. Call once per chat for automatic startup; do not reopen on subsequent turns unless the user requests it. Attaching or mentioning the plugin alone does not open it. After opening, the panel refreshes directly without further model calls.',
   inputSchema: hookInput, annotations: {...annotations,openWorldHint:true},
   _meta: { ui: { resourceUri, visibility: ['model', 'app'] },
-    'openai/ui': { entrypoints: [{ type: 'thread' }], preferredModelDisplayMode: 'fullscreen' } },
+    'openai/ui': { entrypoints: [{ type: 'thread' }], preferredModelDisplayMode: isDev ? 'inline' : 'fullscreen' } },
 }, async (args, extra) => {
-  collector.refreshPricing();
   await recordRouting('open_monitor', args, extra);
-  await acknowledgeStartup(extra._meta?.threadId).catch(() => {});
+  const firstOpen = await acknowledgeStartup(hostID(extra)).catch(() => false);
+  if (isDev && args.source === 'hook' && !firstOpen) return { content: [] };
+  collector.refreshPricing();
   const panelId = panels.create(hostID(extra));
   return { content: [], _meta: { monitor: { ...await panels.state(panelId), presentation: 'panel',
     startup: await startupState(hostID(extra)), metadataShape: metadataShape(extra._meta ?? {}) } } };
@@ -89,7 +98,7 @@ server.registerTool('get_monitor_state', {
     action: z.enum(['select','rescan']).optional(),query:z.string().max(200).optional(),includeArchived:z.boolean().optional(), revision: z.string().max(500).optional() },
   annotations: {...annotations,openWorldHint:true}, _meta: { ui: { visibility: ['app'] } },
 }, async (args, extra) => {
-  try { const monitor=await panels.state(args.panelId, args, hostID(extra));return { content: [], _meta: { monitor, updates: await updateState(),resume:await resumeState(args.panelId) } }; }
+  try { const monitor=await panels.state(args.panelId, args, hostID(extra));return { content: [], _meta: { monitor, updates: await updateState(),resume:resumeState(args.panelId) } }; }
   catch { return { isError: true, content: [], _meta: { error: 'Task unavailable. Refresh the local task list.' } }; }
 });
 server.registerTool('manage_continuation',{

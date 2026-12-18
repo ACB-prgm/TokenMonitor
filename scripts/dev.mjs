@@ -12,7 +12,7 @@ export const marketplaceName='tokenmonitor-dev';
 export const pluginName='token-monitor-dev';
 export const selector=`${pluginName}@${marketplaceName}`;
 
-export async function buildDev({marketplaceRoot=path.join(repo,'.build/tokenmonitor-dev')}={}) {
+export async function buildDev({marketplaceRoot=path.join(repo,'.build/tokenmonitor-dev'),directOpenHook=false}={}) {
   if(Number(process.versions.node.split('.')[0])<24) throw Error('Token Monitor DEV requires Node 24 or newer.');
   const metadata=JSON.parse(await readFile(path.join(repo,'plugins/token-monitor-embedded/package.json'),'utf8'));
   // Each immutable snapshot gets a new SemVer so Codex refreshes its installed cache.
@@ -33,15 +33,20 @@ export async function buildDev({marketplaceRoot=path.join(repo,'.build/tokenmoni
     // Inherit the live app connection when Codex starts the server, not when DEV is built.
     env_vars:['CODEX_APP_TOOLS_PIPE_PATH','CODEX_APP_TOOLS_CALLER_HOST_ID']
   }}});
-  // Keep DEV metadata current without requesting a second automatic panel.
   const hookCommand=process.platform==='win32'
     ? `& '${process.execPath.replaceAll("'","''")}' "$env:PLUGIN_ROOT/server/dist/hook.mjs"`
     : `'${process.execPath.replaceAll("'","'\\''")}' "$PLUGIN_ROOT/server/dist/hook.mjs"`;
   const hooks=Object.fromEntries(['SessionStart','Stop','SessionEnd','PreCompact','PostCompact'].map(event=>[
     event,[{hooks:[{type:'command',command:hookCommand,timeout:event==='SessionEnd'?3:10}]}]
   ]));
+  if(directOpenHook) hooks.UserPromptSubmit=[{hooks:[{
+    type:'mcp_tool',server:pluginName,tool:'open_monitor',input:{source:'hook'},timeout:10,
+    statusMessage:'Testing the Token Monitor DEV panel'
+  }]}];
   await mkdir(path.join(pluginRoot,'hooks'),{recursive:true});
-  await writeJSON(path.join(pluginRoot,'hooks/hooks.json'),{description:'DEV metadata only; open Token Monitor DEV manually.',hooks});
+  await writeJSON(path.join(pluginRoot,'hooks/hooks.json'),{
+    description:directOpenHook?'DEV metadata and direct MCP panel experiment.':'DEV metadata only; open Token Monitor DEV manually.',hooks
+  });
   await writeJSON(path.join(pluginRoot,'dev-build.json'),{version,node:process.execPath,source:repo,builtAt:new Date().toISOString()});
   await mkdir(path.join(marketplaceRoot,'.agents/plugins'),{recursive:true});
   // Publish the catalog last; a failed build leaves the previous snapshot usable.
@@ -72,8 +77,8 @@ export async function installDev({marketplaceRoot},run=args=>execFileSync(proces
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   const flags=process.argv.slice(2);
-  if(flags.some(flag=>flag!=='--install')) throw Error('Usage: node scripts/dev.mjs [--install]');
-  const result=await buildDev();
+  if(flags.some(flag=>flag!=='--install'&&flag!=='--direct-open-hook')) throw Error('Usage: node scripts/dev.mjs [--install] [--direct-open-hook]');
+  const result=await buildDev({directOpenHook:flags.includes('--direct-open-hook')});
   console.log(`Built Token Monitor DEV ${result.version}\n${result.pluginRoot}`);
   if(flags.includes('--install')) {
     await installDev(result);

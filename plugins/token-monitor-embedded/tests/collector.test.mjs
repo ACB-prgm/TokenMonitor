@@ -47,6 +47,28 @@ test('snapshots retain unavailable transcript, recover replacement and prune idl
  const f=fixture(),store=new TelemetryStore(f.home);appendFileSync(f.file,usage()+'\n');assert.equal(store.snapshot('task').input,100);rmSync(f.file);const lost=store.snapshot('task');assert.equal(lost.input,100);assert.equal(lost.available,false);
  writeFileSync(f.file,JSON.stringify({type:'session_meta',payload:{id:'task',source:'cli'}})+'\n'+usage(200)+'\n');assert.equal(store.snapshot('task').input,200);assert.equal(store.activeCollectorCount,1);store.prune(Date.now()+61000);assert.equal(store.activeCollectorCount,0);store.close();
 });
+test('recorded speed changes update the selected chat without inferring a per-call tier',()=>{
+ const f=fixture(),store=new TelemetryStore(f.home);
+ const settings=(tier,seconds,threadId=f.id)=>JSON.stringify({type:'event_msg',timestamp:`2026-11-19T12:00:${seconds}Z`,
+  payload:{type:'thread_settings_applied',thread_id:threadId,thread_settings:{model:'gpt-6.1-sol',service_tier:tier}}})+'\n';
+ try{
+  assert.equal(store.snapshot(f.id).speedSetting,undefined);
+  appendFileSync(f.file,settings('priority','01','fork-parent'));
+  assert.equal(store.snapshot(f.id).speedSetting,undefined);
+  appendFileSync(f.file,settings('priority','02')+usage(100,'2026-11-19T12:00:03Z')+'\n');
+  const fast=store.snapshot(f.id);
+  assert.deepEqual(fast.speedSetting,{mode:'Fast',recordedAt:'2026-11-19T12:00:02.000Z'});
+  assert.equal(fast.samples[0].serviceTier,undefined);
+  appendFileSync(f.file,settings('default','04')+settings('priority','02'));
+  const standard=store.snapshot(f.id);
+  assert.deepEqual(standard.speedSetting,{mode:'Standard',recordedAt:'2026-11-19T12:00:04.000Z'});
+  assert.equal(standard.callCount,1);
+  appendFileSync(f.file,settings('ultrafast','05'));
+  assert.equal(store.snapshot(f.id).speedSetting.mode,'Ultrafast');
+  appendFileSync(f.file,settings(null,'06'));
+  assert.equal(store.snapshot(f.id).speedSetting,undefined);
+ }finally{store.close();}
+});
 test('hooks serialize concurrent Node processes without partial records or transcript persistence',async()=>{
  const f=fixture();const hook=new URL('../server/dist/hook.mjs',import.meta.url);
  const run=i=>new Promise((resolve,reject)=>{const p=spawn(process.execPath,[fileURLToPath(hook)],{env:{...process.env,CODEX_HOME:f.home},stdio:['pipe','pipe','pipe']});p.on('error',reject);p.on('exit',c=>c===0?resolve():reject(new Error('hook exit '+c)));p.stdin.end(JSON.stringify({session_id:f.id,hook_event_name:i%2?'Stop':'UserPromptSubmit',transcript_path:f.file,prompt:'PRIVATE_TRANSCRIPT'}));});

@@ -34,6 +34,8 @@ See [efficiency metrics](efficiency-metrics.md) for definitions, thresholds and 
 
 ## Insights and call history
 
+When an eligible forecast appears, **Compact now** shows the native Codex **Compact** command. Run it from the selected chat’s composer once the current turn ends.
+
 Efficiency insights show capacity pressure followed by eligible compact-or-switch guidance. Spending changes, cache reuse and historical compaction losses remain outside insights; the KPI container reports spending and historical payback. The disclosure is hidden when neither capacity pressure nor an eligible forecast applies. Capacity alone never recommends compaction, and token measurements never establish task complexity, success, or quality.
 
 Latest Call summarizes input, output and estimated cost on one line. Compaction Value (out of 100), turn-based payback estimates or unavailable reasons, and complete forecast diagnostics remain in expanded details. Recent Calls preserves mouse/keyboard preview and pinning, adds category costs and explicit units, and shows compactions as separate solid gray bars in Cost and Tokens. Gray bars are not stacked by category. Cost height includes the full attributed request and replacement-write charge after credits; Tokens height is request input plus output, without counting cached or reasoning tokens twice. Consecutive and trailing compactions receive their own chronological slots without changing normal-call numbers. Context and KPIs retain dotted compaction boundaries.
@@ -64,6 +66,12 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory .build/embedded-preview
 The preview includes scenario, width, theme, and disconnect controls. Installed Codex-host appearance still requires a local installation/restart and was not changed by this work. No release, installation, remote push, or new dependency is included.
 
 ## Consolidated Thread Usage
+
+**Turn time** adds the elapsed durations of completed and interrupted top-level turns in the selected transcript. It uses Codex's recorded duration or, when that is missing, the timestamps of matching start and end records. It includes model work, tool execution, and waits within a turn. Gaps between turns, draft typing, and unfinished turns contribute no time. Nested turns and subagent runtimes are never added again. The dashboard shows a dash when timing records or the source transcript are unavailable.
+
+**Speed setting** shows Fast, Standard, or Ultrafast when the selected chat has a recognized Codex `thread_settings_applied` record. The timestamp in the tooltip is when Codex last recorded the selection. The field updates when Codex writes another settings record, including between calls. Call pricing continues to use the tier evidence recorded for the call.
+
+For a readable selected chat, recorded subagent calls roll into the Thread Usage totals, including costs with verified pricing and attributed compaction charges. The **Subagents** row shows recorded call count, input share and partial coverage. Refreshes check up to four changed subagent transcripts in rotation. A growing transcript can contribute its previously verified totals while awaiting its update, with partial coverage shown. The main chat retains its own context reading and recent-call sequence.
 
 The standalone context bar and allowance blocks have been removed. Thread Usage now includes a compact consumed-context ring (about 57px at default scale) aligned with its title and primary cost, with a right-aligned caption to the left, exact values in a keyboard-focusable tooltip, and a compact monitoring/model/effort row. Post-compaction estimates remain explicitly approximate; unknown context remains unavailable.
 

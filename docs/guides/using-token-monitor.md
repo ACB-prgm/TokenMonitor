@@ -22,6 +22,14 @@ See the [dashboard reference](../reference/dashboard.md), [efficiency metrics](.
 
 ## Frequently asked questions
 
+### What does Turn time measure?
+
+**Thread usage → Turn time** totals the elapsed time Codex recorded for completed and interrupted turns in the selected chat, including tool execution and waits that happened within those turns. The total updates when a turn ends and timing is available. Codex records prompt submission, so the monitor has no draft typing duration. See the [dashboard reference](../reference/dashboard.md#consolidated-thread-usage).
+
+### Where can I see whether Fast mode is enabled?
+
+**Thread usage → Speed setting** shows the latest recognized speed selection Codex recorded for that chat. Hover or focus the setting for its recorded time. See the [dashboard reference](../reference/dashboard.md#consolidated-thread-usage).
+
 ### Why is my thread's token volume much larger than its context window?
 
 Context consumed is the latest call's input divided by the reported context limit. While Codex compacts, the ring shows progress without a percentage. After compaction it can show estimated retained context until a reliable call arrives. Thread volume sums input and output over recorded normal calls, so context read again counts again. Cached reads are already included in input, and thinking is already included in output.

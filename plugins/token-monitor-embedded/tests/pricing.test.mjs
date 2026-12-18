@@ -53,6 +53,37 @@ test('catalog resolves recorded date, aliases, tiers, context, region and promot
  assert.equal(after.compactionOverheadUsd,before.compactionOverheadUsd*2);
 });
 
+test('GPT-6.3 Astra prices recorded calls from launch in its published tiers',()=>{
+ const {rates,hasModel}=bundledSnapshot.pricing;
+ const model='gpt-6.3-astra',timestamp='2026-12-11T00:00:00Z';
+ assert.equal(hasModel(model),true);
+ assert.equal(rates(model,'standard',272000,false,'2026-12-10T23:59:59.999Z'),undefined);
+ const expected={
+  standard:[{input:8,cached:.4,write:10,output:40},{input:16,cached:.8,write:20,output:60}],
+  batch:[{input:4,cached:.2,write:5,output:20},{input:8,cached:.4,write:10,output:30}],
+  fast:[{input:16,cached:.8,write:20,output:80},{input:32,cached:1.6,write:40,output:120}],
+ };
+ for(const [tier,[short,long]] of Object.entries(expected)){
+  assert.deepEqual(rates(model,tier,272000,false,timestamp),short);
+  assert.deepEqual(rates(model,tier,272001,false,timestamp),long);
+ }
+ assert.deepEqual(rates(model,'priority',272000,false,timestamp),expected.fast[0]);
+ for(const tier of ['flex','ultrafast'])assert.equal(rates(model,tier,272000,false,timestamp),undefined);
+ const regional=rates(model,'standard',272000,true,timestamp);
+ assert.equal(regional.input,8.8);
+ assert.equal(regional.output,44);
+ const usage={...sample,model,timestamp,input:10000,cached:2000,cacheWrite:1000,output:1000};
+ assert.ok(Math.abs(price(usage).total-.1068)<1e-12);
+ assert.ok(Math.abs(price({...usage,serviceTier:'fast'}).total-.2136)<1e-12);
+ assert.ok(Math.abs(price({...usage,serviceTier:'batch'}).total-.0534)<1e-12);
+ const [schedule]=bundledCatalog.models[model];
+ for(const [tier,[short,long]] of Object.entries({standard:[20,40],batch:[10,20],fast:[40,80]})){
+  assert.equal(schedule.tiers[tier].base.cacheWrite12h,short);
+  assert.equal(schedule.tiers[tier].longContext.rates.cacheWrite12h,long);
+ }
+ assert.deepEqual(schedule.backgroundCompletionWindowMultipliers,{'2h':.7,'8h':.6});
+});
+
 test('cache validates and atomically publishes one conditional request per cooldown',async t=>{
  const home=fixture(t);let time=0,respond;
  const cache=new PricingCache(home,async (url,options)=>{

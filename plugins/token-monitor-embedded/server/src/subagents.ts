@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {closeSync,existsSync,openSync,readSync,realpathSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -11,9 +12,23 @@ import type {PricingSnapshot} from './pricing-cache.js';
 const maximumBytes=16*1024*1024;
 type Child={id:string;parent:string;file?:string};
 type Totals={usage:ThreadUsage;calls:number;compactionCost:number;unknownCompaction:boolean};
+type CachedChild={identity:string;signature:string;size:number;totals?:Totals;anchor?:string};
+const anchorBytes=128;
+const fingerprint=(head:Buffer,tail:Buffer)=>createHash('sha256').update(head).update(tail).digest('hex');
+
+function stillGrowing(file:string,size:number,cached:CachedChild){
+  if(!cached.anchor||size<=cached.size)return false;
+  const length=Math.min(cached.size,anchorBytes),head=Buffer.alloc(length),tail=Buffer.alloc(length);
+  const fd=openSync(file,'r');
+  try{
+    return readSync(fd,head,0,length,0)===length&&readSync(fd,tail,0,length,cached.size-length)===length&&
+      fingerprint(head,tail)===cached.anchor;
+  }finally{closeSync(fd);}
+}
 
 export class SubagentUsage {
-  private cache=new Map<string,{signature:string;totals?:Totals}>();
+  private cache=new Map<string,CachedChild>();
+  private lastParsed=new Map<string,string>();
   constructor(private home:string){}
 
   read(parent:string, index:string, active:PricingSnapshot) {
@@ -27,12 +42,16 @@ export class SubagentUsage {
         LIMIT 129
       ) SELECT d.id, e.parent_thread_id AS parent, t.rollout_path AS file
         FROM descendants d JOIN thread_spawn_edges e ON e.child_thread_id=d.id
-        LEFT JOIN threads t ON t.id=d.id WHERE d.id<>?`).all(parent,parent) as Child[];
+        LEFT JOIN threads t ON t.id=d.id WHERE d.id<>? ORDER BY d.id`).all(parent,parent) as Child[];
     }catch{return;}finally{db?.close();}
     if(!rows.length)return;
     const usage=new ThreadUsage(active.pricing);
     let calls=0,agents=0,compactionCost=0,partial=rows.length>128,remaining=4;
-    for(const row of rows.slice(0,128)){
+    const children=rows.slice(0,128),last=this.lastParsed.get(parent);
+    const start=(children.findIndex(row=>row.id===last)+1)%children.length;
+    let lastAttempt:string|undefined;
+    for(let i=0;i<children.length;i++){
+      const row=children[(start+i)%children.length];
       let totals:Totals|undefined;
       try{
         if(!row.file||!path.isAbsolute(row.file)||!validID(row.id)||!validID(row.parent))throw Error();
@@ -44,16 +63,25 @@ export class SubagentUsage {
         if(!contained(root,file))throw Error();
         const stat=statSync(file);
         if(!stat.isFile()||stat.size>maximumBytes)throw Error();
-        const signature=JSON.stringify([file,stat.dev,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs,active.basis,row.parent]);
+        const identity=JSON.stringify([file,stat.dev,stat.ino,stat.birthtimeMs,active.basis,row.parent]);
+        const signature=JSON.stringify([identity,stat.size,stat.mtimeMs,stat.ctimeMs]);
         const existing=this.cache.get(row.id);
         if(existing?.signature===signature)totals=existing.totals;
         else if(remaining>0){
           remaining--;
-          try{totals=this.parse(file,stat.size,row,active);}catch{/* Retry when the source changes. */}
+          lastAttempt=row.id;
+          let parsed:ReturnType<SubagentUsage['parse']>|undefined;
+          try{parsed=this.parse(file,stat.size,row,active);}catch{/* Retry when the source changes. */}
+          totals=parsed?.totals;
+          this.cache.delete(row.id);
           if(this.cache.size>=256)this.cache.delete(this.cache.keys().next().value!);
-          this.cache.set(row.id,{signature,totals});
+          this.cache.set(row.id,{identity,signature,size:stat.size,totals,anchor:parsed?.anchor});
+        }else{
+          partial=true;
+          if(existing?.identity===identity&&stillGrowing(file,stat.size,existing))totals=existing.totals;
+          else this.cache.delete(row.id);
         }
-      }catch{/* A missing, oversized or unverified child leaves coverage partial. */}
+      }catch{this.cache.delete(row.id);/* A missing, oversized or unverified child leaves coverage partial. */}
       if(!totals){partial=true;continue;}
       if(totals.calls)agents++;
       calls+=totals.calls;
@@ -61,10 +89,15 @@ export class SubagentUsage {
       partial||=totals.unknownCompaction;
       usage.include(totals.usage);
     }
+    if(lastAttempt){
+      this.lastParsed.delete(parent);
+      this.lastParsed.set(parent,lastAttempt);
+      if(this.lastParsed.size>64)this.lastParsed.delete(this.lastParsed.keys().next().value!);
+    }
     return {usage,calls,agents,compactionCost,partial};
   }
 
-  private parse(file:string,size:number,row:Child,active:PricingSnapshot):Totals {
+  private parse(file:string,size:number,row:Child,active:PricingSnapshot) {
     // shortcut: retain bounded child snapshots in memory, use the durable importer when historical rollups are needed.
     const bytes=Buffer.alloc(size),fd=openSync(file,'r');
     try{
@@ -90,6 +123,8 @@ export class SubagentUsage {
       if(integer(start)&&integer(record?.ordinal)?record.ordinal>=start:!!birth&&(date(record?.timestamp)??'')>birth)parser.consume(record);
     }
     const details=history.data.compactions??[];
-    return {usage,calls:parser.callCount,compactionCost:details.reduce((sum,c)=>sum+(c.totalCost??0),0),unknownCompaction:details.some(c=>c.totalCost==null)};
+    const totals:Totals={usage,calls:parser.callCount,compactionCost:details.reduce((sum,c)=>sum+(c.totalCost??0),0),unknownCompaction:details.some(c=>c.totalCost==null)};
+    const anchor=file.endsWith('.zst')?undefined:fingerprint(bytes.subarray(0,anchorBytes),bytes.subarray(-anchorBytes));
+    return {totals,anchor};
   }
 }

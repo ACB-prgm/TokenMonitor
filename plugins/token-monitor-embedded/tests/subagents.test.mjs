@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,rmSync,appendFileSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,appendFileSync,renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -43,5 +43,36 @@ test('selected chat rolls up nested and compressed subagent usage without inheri
   const changed=await collector.request('state',{taskId:'root'});
   assert.equal(changed.state.usage.input,11149);
   assert.equal(changed.state.delegated.calls,3);
+ }finally{collector.close();index.close();rmSync(home,{recursive:true,force:true});}
+});
+
+test('the parse budget rotates under steady appends and drops replaced deferred transcripts',async()=>{
+ const home=mkdtempSync(path.join(tmpdir(),'tm-subagent-rotation-'));
+ const index=new DatabaseSync(path.join(home,'state_5.sqlite'));
+ const collector=new Collector(home);
+ try{
+  index.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,title TEXT,rollout_path TEXT); CREATE TABLE thread_spawn_edges(parent_thread_id TEXT,child_thread_id TEXT PRIMARY KEY)');
+  const parent='root',children=['a','b','c','d','e'];
+  const file=id=>path.join(home,id+'.jsonl');
+  const line=(ordinal,type,payload)=>JSON.stringify({ordinal,type,timestamp:new Date(1795250000000+ordinal*1000).toISOString(),payload})+'\n';
+  const header=(id,owner)=>line(0,'session_meta',{id,source:owner?{subagent:{thread_spawn:{parent_thread_id:owner}}}:'cli',subagent_history_start_ordinal:1});
+  const call=ordinal=>line(ordinal,'event_msg',{type:'token_count',info:{last_token_usage:{input_tokens:100,cached_input_tokens:0,cache_write_input_tokens:0,output_tokens:1}}});
+  writeFileSync(file(parent),header(parent));
+  index.prepare('INSERT INTO threads VALUES (?,?,?)').run(parent,parent,file(parent));
+  for(const id of children){
+   writeFileSync(file(id),header(id,parent)+line(1,'turn_context',{model:'gpt-6.1-sol'})+call(2));
+   index.prepare('INSERT INTO threads VALUES (?,?,?)').run(id,id,file(id));
+   index.prepare('INSERT INTO thread_spawn_edges VALUES (?,?)').run(parent,id);
+  }
+  const poll=async()=>(await collector.request('state',{taskId:parent})).state.delegated;
+  assert.deepEqual(await poll(),{calls:4,agents:4,input:400,partial:true});
+  for(const id of children.slice(0,4))appendFileSync(file(id),call(3));
+  assert.deepEqual(await poll(),{calls:8,agents:5,input:800,partial:true});
+  // Four growing children use the next budget. The deferred fifth child's replacement is unverified.
+  for(const id of ['d','e','a','b'])appendFileSync(file(id),call(4));
+  writeFileSync(file('replacement'),header('c','other')+call(2)+call(3)+call(4));
+  renameSync(file('replacement'),file('c'));
+  assert.deepEqual(await poll(),{calls:11,agents:4,input:1100,partial:true});
+  assert.deepEqual(await poll(),{calls:11,agents:4,input:1100,partial:true});
  }finally{collector.close();index.close();rmSync(home,{recursive:true,force:true});}
 });

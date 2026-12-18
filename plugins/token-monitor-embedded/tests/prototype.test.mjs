@@ -15,12 +15,12 @@ import path from 'node:path';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const testHome = await mkdtemp(path.join(tmpdir(), 'embedded-prototype-'));
 after(() => rm(testHome, { recursive: true, force: true }));
-async function connectedClient(env = {}) {
+async function connectedClient(env = {}, nodeArgs = []) {
   const client = new Client({ name: 'embedded-prototype-tests', version: '0.1.0' });
   const manifest = JSON.parse(await readFile(root + '/.mcp.json', 'utf8'));
   const config = manifest.mcpServers['token-monitor-embedded'];
   const transport = new StdioClientTransport({ command: process.execPath,
-    args: [path.join(root,'server/dist/index.mjs')], cwd: path.resolve(root, config.cwd), stderr: 'pipe',
+    args: [...nodeArgs, path.join(root,'server/dist/index.mjs')], cwd: path.resolve(root, config.cwd), stderr: 'pipe',
     env: { ...process.env, CODEX_HOME: testHome, ...env } });
   await client.connect(transport);
   return { client, transport };
@@ -98,7 +98,7 @@ test('explicit inline requests have their own snapshot without changing the live
 });
 
 test('a stalled continuation bridge cannot block telemetry or thread selection', async () => {
-  const home = await mkdtemp(path.join(testHome, 'continuation-poll-'));
+  const home = await mkdtemp(path.join(testHome, 'continuation poll '));
   const ids = [randomUUID(), randomUUID()];
   const sessions = path.join(home, 'sessions');
   await mkdir(sessions);
@@ -131,8 +131,9 @@ test('a stalled continuation bridge cannot block telemetry or thread selection',
     };
   `);
   await writeFile(marker, '');
-  const {client} = await connectedClient({CODEX_HOME:home,NODE_OPTIONS:`--require "${preload}"`,
-    CODEX_APP_TOOLS_PIPE_PATH:'test-continuation-bridge',TEST_CONTINUATION_CALLS:marker});
+  const {client} = await connectedClient({
+    CODEX_HOME:home,CODEX_APP_TOOLS_PIPE_PATH:'test-continuation-bridge',TEST_CONTINUATION_CALLS:marker,
+  },['--require',preload]);
   try {
     const opened=await client.callTool({name:'open_monitor',arguments:{},_meta:{threadId:ids[0]}});
     const {panelId}=opened._meta.monitor;

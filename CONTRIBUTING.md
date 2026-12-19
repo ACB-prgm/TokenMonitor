@@ -1,6 +1,6 @@
 # Contributing
 
-Use `dev` for ongoing work. Keep `main` stable and promote through a validated pull request. Preserve history and make focused local commits after verified milestones. Do not push private validation changes until the maintainer confirms the Mac deployment.
+Use `dev` for ongoing work. Merge changes into `main` through a pull request. GitHub Actions is disabled and no status checks are required. Preserve history and make focused local commits after verified milestones. Do not push private validation changes until the maintainer confirms the Mac deployment.
 
 
 Start with the [documentation index](docs/index.md), [development guide](docs/guides/development.md), [testing guide](docs/guides/testing.md), and [release procedure](docs/guides/releasing.md).
